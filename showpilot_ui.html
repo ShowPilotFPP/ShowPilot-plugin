@@ -5,6 +5,7 @@
 $skipJSsettings = true;
 require_once __DIR__ . '/showpilot_common.php';
 require_once __DIR__ . '/version.php';
+require_once __DIR__ . '/showpilot_sync.php';   // automatic sync status (0.14.35)
 
 $pluginName = SP_SETTINGS_KEY;
 $pluginDirName = SP_REPO_NAME;
@@ -187,6 +188,29 @@ function spInputAttrs($pluginName, $key, $expr) {
         <label class="form-check-label mb-0" for="syncAudioCheckbox">Upload audio files to ShowPilot (recommended — ShowPilot serves
           the audio instead of FPP, which is much faster and scales to many viewers)</label>
       </div>
+    <?php spRowEnd(); ?>
+
+    <?php
+    // Last automatic sync (scripts/auto_sync.php writes it).
+    $spAuto = sp_autosync_read(sp_autosync_status_file());
+    $spAutoLine = '';
+    if ($spAuto !== null && !empty($spAuto['at'])) {
+        $spAutoLine = 'Last automatic sync: ' . date('M j, g:i a', (int)$spAuto['at']) . ' — '
+            . (!empty($spAuto['ok']) ? '✓ ' : '✗ ') . (string)($spAuto['summary'] ?? '');
+    }
+    ?>
+    <?php spRowStart('Sync automatically when the playlist changes', 'autoSync',
+      'About 15 seconds after you save the Remote Playlist in FPP (adding, removing or reordering songs), the plugin
+       syncs it the same way <em>Sync Now</em> does, using the two checkboxes above. It runs in the background, so the
+       show isn\'t held up. Changes made before you turn this on still need <em>Sync Now</em> once.'); ?>
+      <div class="form-check form-switch ps-0 mb-0">
+        <input class="form-check-input sp-switch float-none m-0" type="checkbox" role="switch" id="autoSync"
+          <?php echo val($pluginSettings, 'autoSync', 'false') === 'true' ? 'checked' : ''; ?>
+          <?php echo spInputAttrs($pluginName, 'autoSync', "this.checked ? 'true' : 'false'"); ?> />
+      </div>
+      <?php if ($spAutoLine !== ''): ?>
+        <div class="small text-body-secondary mt-2"><?php echo htmlspecialchars($spAutoLine); ?></div>
+      <?php endif; ?>
     <?php spRowEnd(); ?>
   </div>
 

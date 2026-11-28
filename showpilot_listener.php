@@ -24,6 +24,7 @@ if (php_sapi_name() !== 'cli') {
 
 $skipJSsettings = true;
 require_once __DIR__ . '/showpilot_common.php';
+require_once __DIR__ . '/showpilot_sync.php';   // automatic sync record (0.14.35)
 
 function logEntry($data) {
     sp_log($data);
@@ -725,6 +726,77 @@ function resolveRemotePlaylistIndex($playlistName, $sequenceName, $serverIdx) {
         if ($first === null) $first = $item['playlistIndex'];
     }
     return $first;
+}
+
+// ============================================================
+// Automatic playlist sync (0.14.35, Playlist tab, off by default)
+//
+// Every 5 s, a cheap look at the Remote Playlist's file. When its contents
+// differ from what was last synced and the file hasn't changed for
+// SP_AUTOSYNC_SETTLE_SEC (FPP writes it as you edit), start
+// scripts/auto_sync.php in the background, which does what Sync Now does.
+// The sync itself never runs in this loop (tags and audio uploads can take
+// a minute). The first time it is on, the current contents are recorded as
+// synced without a sync: changes from then on are synced.
+// ============================================================
+define('SP_AUTOSYNC_SETTLE_SEC', 15);
+define('SP_AUTOSYNC_RETRY_SEC', 300);
+
+function sp_autosync_tick($playlist, array $config) {
+    static $w = array('mtime' => null, 'changedAt' => 0, 'hash' => null, 'hashFor' => null,
+        'nextCheck' => 0, 'tried' => '', 'triedAt' => 0, 'baselineLogged' => false);
+    if (sp_setting($config, 'autoSync', 'false') !== 'true' || $playlist === '') return;
+    $now = time();
+    if ($now < $w['nextCheck']) return;
+    $w['nextCheck'] = $now + 5;
+
+    $path = sp_playlist_path($playlist);
+    if ($path === null || !is_readable($path)) return;
+    clearstatcache(true, $path);
+    $mtime = @filemtime($path);
+    if ($mtime === false) return;
+    $key = $playlist . "\n" . $mtime;
+    if ($w['mtime'] !== $key) {
+        // First look after the listener starts: nothing to wait for.
+        $w['changedAt'] = $w['mtime'] === null ? 0 : $now;
+        $w['mtime'] = $key;
+    }
+    if ($now - $w['changedAt'] < SP_AUTOSYNC_SETTLE_SEC) return;   // still being edited
+
+    if ($w['hashFor'] !== $key) {
+        $h = @md5_file($path);
+        if ($h === false) return;
+        $w['hash'] = $h;
+        $w['hashFor'] = $key;
+    }
+    $hash = $w['hash'];
+
+    $rec = sp_autosync_read(sp_autosync_state_file());
+    if ($rec === null) {
+        sp_autosync_write(sp_autosync_state_file(), array('playlist' => $playlist, 'hash' => $hash, 'at' => $now, 'baseline' => true));
+        if (!$w['baselineLogged']) logEntry("Automatic sync is on: watching '$playlist' (changes from now on are synced; use Sync Now for earlier ones)");
+        $w['baselineLogged'] = true;
+        return;
+    }
+    if (($rec['playlist'] ?? '') === $playlist && ($rec['hash'] ?? '') === $hash) return;   // in sync
+
+    $tryKey = $playlist . "\n" . $hash;
+    if ($w['tried'] === $tryKey && $now - $w['triedAt'] < SP_AUTOSYNC_RETRY_SEC) return;
+    $job = __DIR__ . '/scripts/auto_sync.php';
+    // One at a time: a running job holds this lock (pgrep -f would match its
+    // own shell command line and always say "running").
+    $lock = @fopen(sp_data_dir() . '/autosync.lock', 'c');
+    if ($lock === false) return;
+    $free = flock($lock, LOCK_EX | LOCK_NB);
+    if ($free) flock($lock, LOCK_UN);
+    fclose($lock);
+    if (!$free) return;
+
+    $w['tried'] = $tryKey;
+    $w['triedAt'] = $now;
+    logEntry("Remote Playlist '$playlist' changed — starting an automatic sync");
+    @shell_exec('/usr/bin/setsid /usr/bin/php ' . escapeshellarg($job) . ' ' . escapeshellarg($playlist) . ' ' . escapeshellarg($hash)
+        . ' </dev/null >>' . escapeshellarg(sp_log_file()) . ' 2>&1 9<&- &');
 }
 
 function prettifyName($name) {
@@ -1514,6 +1586,9 @@ while (true) {
         logEntry("Listener disabled via stop command — exiting.");
         exit(0);
     }
+
+    // Automatic playlist sync: only starts a background job (see above).
+    sp_autosync_tick($cfg['remotePlaylist'], $s);
 
     // Heartbeat
     if (time() - $lastHeartbeat >= $cfg['heartbeatIntervalSec']) {
