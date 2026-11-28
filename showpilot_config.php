@@ -14,7 +14,7 @@ $allowedKeys = array(
     'requestFetchTime', 'additionalWaitTime', 'fppStatusCheckTime',
     'heartbeatIntervalSec', 'verboseLogging', 'listenerEnabled',
     'listenerRestarting', 'audioDaemonPort', 'connectionMode',
-    'pluginEnabled', 'syncReadTags', 'syncAudio',
+    'pluginEnabled', 'syncReadTags', 'syncAudio', 'autoSync',
 );
 
 function respondJson($code, $payload) {
@@ -33,6 +33,7 @@ function validSetting($key, $value) {
         case 'pluginEnabled':
         case 'syncReadTags':
         case 'syncAudio':
+        case 'autoSync':
             return $value === 'true' || $value === 'false';
         case 'audioDaemonPort':
             return ctype_digit($value) && (int)$value >= 1024 && (int)$value <= 65535;
