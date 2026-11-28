@@ -1373,7 +1373,11 @@ function getNextScheduledSequence($fppStatus, $currentlyPlaying, $remotePlaylist
 // playing isn't one of ours, null when it was already playing as the listener
 // started (unknown; treated as before 0.14.33: the Remote Playlist inserted on
 // top of something is a request).
-function sp_request_playing($fppStatus, $remotePlaylist, $requestNow) {
+// $pendingHead / $playingName: a request for the very song that is playing
+// starts without the name changing, so $requestNow never sees it begin. With
+// something inserted and the first waiting request named like the song
+// playing, that song is the request.
+function sp_request_playing($fppStatus, $remotePlaylist, $requestNow, $pendingHead = '', $playingName = '') {
     $current = isset($fppStatus->current_playlist->playlist)
         ? (string)$fppStatus->current_playlist->playlist : '';
     if ($current === '') return false;
@@ -1381,6 +1385,7 @@ function sp_request_playing($fppStatus, $remotePlaylist, $requestNow) {
     if ($remotePlaylist === '' || $current !== $remotePlaylist) return false;
     if (empty($fppStatus->breadcrumbs)) return false;      // nothing underneath: this is the show
     if ($requestNow === null) return true;
+    if ($pendingHead !== '' && $pendingHead === $playingName) return true;
     return $requestNow !== '';
 }
 
@@ -1598,7 +1603,7 @@ while (true) {
             // Not one of ours — schedule resumed, clear pending queue.
             // But don't clear if we're still playing from ShowPilot Queue
             // (FPP is advancing through our queued range).
-            if (!sp_request_playing($fppStatus, $cfg['remotePlaylist'], $requestNow) && !empty($pendingQueue)) {
+            if (!sp_request_playing($fppStatus, $cfg['remotePlaylist'], $requestNow, $pendingQueue[0]['name'] ?? '', $currentlyPlaying) && !empty($pendingQueue)) {
                 logEntry_verbose("Schedule resumed; clearing pending queue");
                 $pendingQueue = array();
             }
@@ -1636,7 +1641,7 @@ while (true) {
     // song as last worked out while the show played. A paused show (FPP's
     // pause, or the moment an immediate insert pauses it) keeps its answer too.
     $statusNow = $fppStatus->status_name ?? '';
-    if (sp_request_playing($fppStatus, $cfg['remotePlaylist'], $requestNow)) {
+    if (sp_request_playing($fppStatus, $cfg['remotePlaylist'], $requestNow, $pendingQueue[0]['name'] ?? '', $currentlyPlaying)) {
         $next = sp_held_next($heldNext, sp_playlist_underneath($fppStatus));
     } elseif ($statusNow === 'paused') {
         $next = sp_held_next($heldNext, $currentPlaylistNow);
@@ -1718,7 +1723,7 @@ while (true) {
     // simply "the Remote Playlist is current": when the Remote Playlist is
     // the show's own playlist that is true all show long, and a request
     // would never cut in.
-    $playingFromRemote = sp_request_playing($fppStatus, $cfg['remotePlaylist'], $requestNow);
+    $playingFromRemote = sp_request_playing($fppStatus, $cfg['remotePlaylist'], $requestNow, $pendingQueue[0]['name'] ?? '', $currentlyPlaying);
 
     // Detect transitions for logging
     if ($lastWasRemote && !$playingFromRemote) {
