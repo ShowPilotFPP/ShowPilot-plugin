@@ -1498,6 +1498,15 @@ while (true) {
         logEntry("ShowPilot Server URL: " . $cfg['serverUrl']);
     }
 
+    if (!sp_plugin_on($s)) {
+        // Server tab → "ShowPilot on this FPP" is off (a backup FPP): stop
+        // talking to ShowPilot at all, audio daemon included, until it's
+        // turned back on (which restarts both).
+        logEntry("ShowPilot is turned off on this FPP (Server tab) — stopping the listener and audio daemon.");
+        @shell_exec('pkill -f ' . escapeshellarg(__DIR__ . '/showpilot_audio.js') . ' 2>/dev/null');
+        exit(0);
+    }
+
     if (!$enabled) {
         // Stop command was fired — actually exit the process so postStart.sh
         // (or a manual restart) can launch a fresh one. This way pgrep shows

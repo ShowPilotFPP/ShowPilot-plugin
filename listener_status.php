@@ -7,6 +7,8 @@
 // (and not, e.g., a brief PHP wrapper, the plugin updater, or pgrep itself).
 header('Content-Type: application/json');
 header('Cache-Control: no-store, no-cache, must-revalidate');
+$skipJSsettings = true;
+require_once __DIR__ . '/showpilot_common.php';   // sp_plugin_on()
 
 $out = @shell_exec("pgrep -fa showpilot_listener.php 2>/dev/null");
 $lines = $out ? array_filter(array_map('trim', explode("\n", $out))) : array();
@@ -28,6 +30,7 @@ $running = count($pids) > 0;
 
 echo json_encode([
     'running' => $running,
+    'pluginOn' => sp_plugin_on(),
     'pids' => $pids,
     'checkedAt' => date('c'),
 ]);

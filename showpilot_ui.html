@@ -19,6 +19,7 @@ function val($settings, $key, $default = '') {
 }
 
 $listenerRunning = trim((string)@shell_exec("pgrep -f showpilot_listener.php")) !== '';
+$pluginOn = sp_plugin_on($pluginSettings);
 
 // The saved token is never sent to the browser. When one exists the field
 // shows this placeholder value, which saveShowToken() ignores.
@@ -44,8 +45,8 @@ function spInputAttrs($pluginName, $key, $expr) {
 
   <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
     <h2 class="mb-0">ShowPilot Blackbox <small class="fs-6 text-body-secondary">v<?php echo htmlspecialchars($pluginVersion); ?></small></h2>
-    <span id="listenerBanner" class="badge <?php echo $listenerRunning ? 'text-bg-success' : 'text-bg-danger'; ?>">
-      <?php echo $listenerRunning ? 'Listener running' : 'Listener stopped'; ?>
+    <span id="listenerBanner" class="badge <?php echo !$pluginOn ? 'text-bg-secondary' : ($listenerRunning ? 'text-bg-success' : 'text-bg-danger'); ?>">
+      <?php echo !$pluginOn ? 'Turned off on this FPP' : ($listenerRunning ? 'Listener running' : 'Listener stopped'); ?>
     </span>
   </div>
 
@@ -93,6 +94,19 @@ function spInputAttrs($pluginName, $key, $expr) {
 
   <!-- ========== Server ========== -->
   <div class="sp-pane" data-tab-pane="server">
+    <?php spRowStart('ShowPilot on this FPP', 'pluginEnabled',
+      'Turn this off on a <strong>backup FPP</strong>. It stays installed and set up, but doesn\'t talk to ShowPilot
+       at all: no check-ins, no requests or votes, no FPP Monitor status, no phone audio, and ShowPilot FPP commands
+       aren\'t sent. Turn it on when this FPP takes over the show.'); ?>
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <div class="form-check form-switch ps-0 mb-0">
+          <input class="form-check-input sp-switch float-none m-0" type="checkbox" role="switch" id="pluginEnabled"
+            <?php echo $pluginOn ? 'checked' : ''; ?> onchange="setPluginOn(this.checked);" />
+        </div>
+        <span id="pluginEnabledStatus" class="small"><?php echo $pluginOn ? '' : 'Off: this FPP isn\'t talking to ShowPilot.'; ?></span>
+      </div>
+    <?php spRowEnd(); ?>
+
     <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2">
       <div>Changes to <em>ShowPilot Server URL</em> or <em>Show Token</em> take effect after the listener restarts.</div>
       <div class="d-flex align-items-center gap-2">
@@ -161,11 +175,15 @@ function spInputAttrs($pluginName, $key, $expr) {
         <span id="syncStatus" class="small"></span>
       </div>
       <div class="form-check d-flex align-items-center gap-2 ps-0 mt-3 mb-2">
-        <input class="form-check-input float-none flex-shrink-0 m-0" type="checkbox" id="syncMetadataCheckbox" checked>
+        <input class="form-check-input float-none flex-shrink-0 m-0" type="checkbox" id="syncMetadataCheckbox"
+          <?php echo val($pluginSettings, 'syncReadTags', 'true') !== 'false' ? 'checked' : ''; ?>
+          <?php echo spInputAttrs($pluginName, 'syncReadTags', "this.checked ? 'true' : 'false'"); ?>>
         <label class="form-check-label mb-0" for="syncMetadataCheckbox">Read MP3 tags during sync (slower, but uses real song titles &amp; artists)</label>
       </div>
       <div class="form-check d-flex align-items-center gap-2 ps-0 mb-0">
-        <input class="form-check-input float-none flex-shrink-0 m-0" type="checkbox" id="syncAudioCheckbox" checked>
+        <input class="form-check-input float-none flex-shrink-0 m-0" type="checkbox" id="syncAudioCheckbox"
+          <?php echo val($pluginSettings, 'syncAudio', 'true') !== 'false' ? 'checked' : ''; ?>
+          <?php echo spInputAttrs($pluginName, 'syncAudio', "this.checked ? 'true' : 'false'"); ?>>
         <label class="form-check-label mb-0" for="syncAudioCheckbox">Upload audio files to ShowPilot (recommended — ShowPilot serves
           the audio instead of FPP, which is much faster and scales to many viewers)</label>
       </div>
@@ -324,6 +342,7 @@ function spInputAttrs($pluginName, $key, $expr) {
   // it rather than a literal "showpilot" (fpp-data#209).
   const SHOWPILOT_PLUGIN_DIR = <?php echo json_encode($pluginDirName); ?>;
   const TOKEN_MASK = <?php echo json_encode(SP_TOKEN_MASK); ?>;
+  const SP_PLUGIN = <?php echo json_encode($pluginName); ?>;
   const SHOWPILOT_LOG_FILE = <?php echo json_encode('plugin-' . $pluginDirName . '.log'); ?>;
 
   function pluginPageUrl(page) {
@@ -1062,8 +1081,9 @@ function spInputAttrs($pluginName, $key, $expr) {
       const data = await res.json();
       const banner = document.getElementById('listenerBanner');
       if (!banner) return;
-      banner.className = 'badge ' + (data.running ? 'text-bg-success' : 'text-bg-danger');
-      banner.textContent = data.running ? 'Listener running' : 'Listener stopped';
+      const off = data.pluginOn === false;
+      banner.className = 'badge ' + (off ? 'text-bg-secondary' : (data.running ? 'text-bg-success' : 'text-bg-danger'));
+      banner.textContent = off ? 'Turned off on this FPP' : (data.running ? 'Listener running' : 'Listener stopped');
     } catch (e) { /* non-fatal */ }
   }
 
@@ -1088,6 +1108,28 @@ function spInputAttrs($pluginName, $key, $expr) {
     } catch (err) {
       setStatus('restartStatus', '✗ ' + err.message, 'error');
       setStatus('restartStatusServer', '✗ ' + err.message, 'error');
+    }
+  }
+
+  // "ShowPilot on this FPP" (0.14.34). Restart Listener does the work both
+  // ways: when the plugin is on it starts the listener and audio daemon,
+  // when it's off it stops both and doesn't restart them.
+  async function setPluginOn(on) {
+    if (!on && !confirm('Turn ShowPilot off on this FPP?\nIt will stop talking to ShowPilot until you turn it back on. Do this on a backup FPP, not the one running the show.')) {
+      document.getElementById('pluginEnabled').checked = true;
+      return;
+    }
+    setStatus('pluginEnabledStatus', on ? 'Turning on…' : 'Turning off…', 'muted');
+    try {
+      await SetPluginSetting(SP_PLUGIN, 'pluginEnabled', on ? 'true' : 'false');
+      if (!(await pluginSettingPersisted('pluginEnabled', on ? 'true' : 'false'))) throw new Error('setting not saved');
+      await runFppCommand('ShowPilot - Restart Listener');
+      setTimeout(async () => {
+        await refreshListenerBanner();
+        setStatus('pluginEnabledStatus', on ? '✓ On' : 'Off: this FPP isn\'t talking to ShowPilot.', on ? 'success' : 'muted');
+      }, 1500);
+    } catch (err) {
+      setStatus('pluginEnabledStatus', '✗ ' + err.message, 'error');
     }
   }
 

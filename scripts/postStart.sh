@@ -14,6 +14,11 @@ ensure_runtime_files
 stop_listener
 stop_audio_daemon
 
+if ! plugin_on; then
+    plugin_log "ShowPilot is turned off on this FPP (Server tab): listener and audio daemon not started"
+    exit 0
+fi
+
 start_listener
 start_audio_daemon
 

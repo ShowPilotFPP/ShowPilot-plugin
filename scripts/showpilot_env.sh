@@ -92,6 +92,12 @@ wait_for_exit() {
     done
 }
 
+# Server tab → "ShowPilot on this FPP" (0.14.34): off on a backup FPP, which
+# then starts neither the listener nor the audio daemon. Missing = on.
+plugin_on() {
+    [ "$(config_value pluginEnabled)" != "false" ]
+}
+
 # Patterns are the scripts' full paths, so nothing unrelated matches.
 stop_listener() {
     pkill -f "$LISTENER" 2>/dev/null

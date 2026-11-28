@@ -5,6 +5,10 @@
 
 ensure_runtime_files
 stop_audio_daemon
+if ! plugin_on; then
+    echo "ShowPilot is turned off on this FPP: audio daemon not started"
+    exit 0
+fi
 if pgrep -f "$AUDIO_DAEMON" >/dev/null 2>&1; then
     echo "ERROR: audio daemon still running after kill attempt"
     exit 1
