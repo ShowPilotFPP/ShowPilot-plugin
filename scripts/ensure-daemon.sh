@@ -12,5 +12,6 @@
 if pgrep -f "$AUDIO_DAEMON" >/dev/null 2>&1; then
     exit 0
 fi
+plugin_on || exit 0
 ensure_runtime_files
 start_audio_daemon

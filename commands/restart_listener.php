@@ -19,6 +19,13 @@ WriteSettingToFile("listenerRestarting", urlencode("true"), SP_SETTINGS_KEY);
 // pkill exits 1 when nothing matched; either outcome is fine.
 @shell_exec("/usr/bin/pkill -f " . escapeshellarg($listenerPath) . " 2>/dev/null");
 
+// Turned off on this FPP (Server tab, e.g. a backup): stop, don't restart.
+if (!sp_plugin_on()) {
+    @shell_exec("/usr/bin/pkill -f " . escapeshellarg(dirname(__DIR__) . "/showpilot_audio.js") . " 2>/dev/null");
+    sp_log('Restart Listener: ShowPilot is turned off on this FPP (Server tab) — not started', 'command');
+    exit(0);
+}
+
 // Give SIGTERM a moment to land before spawning the replacement.
 usleep(500000);
 

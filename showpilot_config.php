@@ -14,6 +14,7 @@ $allowedKeys = array(
     'requestFetchTime', 'additionalWaitTime', 'fppStatusCheckTime',
     'heartbeatIntervalSec', 'verboseLogging', 'listenerEnabled',
     'listenerRestarting', 'audioDaemonPort', 'connectionMode',
+    'pluginEnabled', 'syncReadTags', 'syncAudio',
 );
 
 function respondJson($code, $payload) {
@@ -29,6 +30,10 @@ function validSetting($key, $value) {
             return $value === '' || sp_is_valid_server_url(rtrim($value, '/'));
         case 'connectionMode':
             return $value === 'self' || $value === 'hosted';
+        case 'pluginEnabled':
+        case 'syncReadTags':
+        case 'syncAudio':
+            return $value === 'true' || $value === 'false';
         case 'audioDaemonPort':
             return ctype_digit($value) && (int)$value >= 1024 && (int)$value <= 65535;
         case 'remotePlaylist':

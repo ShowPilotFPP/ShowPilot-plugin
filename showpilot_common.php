@@ -174,6 +174,21 @@ function sp_server_url($config = null) {
     return sp_is_valid_server_url($url) ? $url : '';
 }
 
+// Server tab → "ShowPilot on this FPP" (0.14.34). Off on a backup FPP: it
+// stays installed and set up but doesn't talk to ShowPilot (no listener, no
+// audio daemon, FPP commands not sent). Missing = on.
+function sp_plugin_on($config = null) {
+    return sp_setting($config ?? sp_read_config(), 'pluginEnabled', 'true') !== 'false';
+}
+
+// FPP commands check this first, so a playlist running on a turned-off FPP
+// doesn't change the live show's mode, queue, page or categories.
+function sp_command_allowed($what) {
+    if (sp_plugin_on()) return true;
+    sp_log("$what not sent — ShowPilot is turned off on this FPP (Server tab)", 'command');
+    return false;
+}
+
 // Returns array('status' => int, 'body' => string|null), or null when the
 // server URL or token isn't configured.
 function sp_http($serverUrl, $token, $method, $path, $body = null, $contentType = 'application/json', $timeout = 10) {
@@ -207,6 +222,7 @@ function sp_http($serverUrl, $token, $method, $path, $body = null, $contentType 
 
 // Used by the viewer-mode FPP commands.
 function sp_set_viewer_mode($mode) {
+    if (!sp_command_allowed("Viewer mode $mode")) return false;
     $r = sp_http(sp_server_url(), sp_get_show_token(), 'POST', '/api/plugin/viewer-mode',
         json_encode(array('mode' => $mode)));
     if ($r === null) {
@@ -222,6 +238,7 @@ function sp_set_viewer_mode($mode) {
 // Used by the Clear Queue FPP command (needs ShowPilot v0.33.249+): empties
 // ShowPilot's request queue, like Clear Queue on its Queue page.
 function sp_clear_queue() {
+    if (!sp_command_allowed('Clear queue')) return false;
     $r = sp_http(sp_server_url(), sp_get_show_token(), 'POST', '/api/plugin/queue/clear', '{}');
     if ($r === null) {
         sp_log('Clear queue not sent — ShowPilot Server URL or Show Token not configured', 'command');
@@ -246,6 +263,7 @@ function sp_clear_queue() {
 function sp_set_viewer_page($name) {
     $name = trim((string)$name);
     $what = "Set viewer page '$name'";
+    if (!sp_command_allowed($what)) return false;
     if ($name === '') {
         sp_log("Set viewer page: no page name given — pick one in the command's Viewer page field", 'command');
         return false;
@@ -275,6 +293,7 @@ function sp_set_viewer_page($name) {
 function sp_set_category_enabled($name, $enabled) {
     $name = trim((string)$name);
     $what = ($enabled ? 'Enable' : 'Disable') . " category '$name'";
+    if (!sp_command_allowed($what)) return false;
     if ($name === '') {
         sp_log("$what: no category name given — set it in the command's Category field", 'command');
         return false;
