@@ -158,6 +158,60 @@ function sp_sync_video_dir() {
     return $settings['mediaDirectory'] . '/videos';
 }
 
+// ---- Normalize gains (0.14.36) -------------------------------------------
+// FPP 10.3+ File Manager → Normalize stores a volume change per song in
+// <config>/media_gain.json instead of rewriting the file:
+//   { "<name in the music dir>" or "videos/<name in the videos dir>":
+//     { "gainDb": -3.2, "size": 1234, ... } }
+// fppd applies it while the song plays and ignores an entry whose size no
+// longer matches the file (the song was replaced). Sync sends the same
+// change as `audioGainDb` so ShowPilot applies it on phones too
+// (ShowPilot v0.33.286-master.1+; older servers ignore the field).
+function sp_media_gain_file() {
+    global $settings;
+    return $settings['configDirectory'] . '/media_gain.json';
+}
+
+// The gain for each media name, resolved like fppd and extract_audio.php:
+// the music folder first, then videos. Only entries that still apply
+// (file present, same size). Returns array(name => dB).
+function sp_media_gains(array $mediaNames) {
+    $out = array();
+    $f = sp_media_gain_file();
+    if (!is_readable($f)) return $out;
+    $all = json_decode((string)@file_get_contents($f), true);
+    if (!is_array($all) || !count($all)) return $out;
+    $dirs = array(array(sp_sync_music_dir(), ''), array(sp_sync_video_dir(), 'videos/'));
+    foreach ($mediaNames as $name) {
+        $name = (string)$name;
+        if ($name === '' || isset($out[$name]) || $name !== basename($name) || $name[0] === '.') continue;
+        foreach ($dirs as $d) {
+            $path = $d[0] . '/' . $name;
+            if (!is_file($path)) continue;           // not in this folder: try the next
+            $e = $all[$d[1] . $name] ?? null;         // the file fppd plays: its entry or none
+            clearstatcache(true, $path);
+            if (is_array($e) && isset($e['gainDb'], $e['size']) && is_numeric($e['gainDb']) && is_numeric($e['size'])
+                && @filesize($path) === (int)$e['size']) {
+                $db = max(-30.0, min(20.0, (float)$e['gainDb']));
+                if (abs($db) >= 0.05) $out[$name] = round($db, 2);
+            }
+            break;
+        }
+    }
+    return $out;
+}
+
+// Add audioGainDb to each item that has one.
+function sp_sync_add_gains(array $list) {
+    $names = array();
+    foreach ($list as $s) if (!empty($s['mediaName'])) $names[] = $s['mediaName'];
+    $g = sp_media_gains($names);
+    foreach ($list as $i => $s) {
+        if (!empty($s['mediaName']) && isset($g[$s['mediaName']])) $list[$i]['audioGainDb'] = $g[$s['mediaName']];
+    }
+    return $list;
+}
+
 // A video's audio as an mp3 in a temp file (same ffmpeg options as
 // extract_audio.php, so the hash matches what Sync Now uploads).
 function sp_sync_extract_audio($mediaName, &$err) {
@@ -278,6 +332,8 @@ function sp_sync_run($playlistName) {
     $b = sp_sync_build($playlistName, $readTags);
     if (isset($b['error'])) return array('ok' => false, 'summary' => $b['error']);
 
+    $b['sequences'] = sp_sync_add_gains($b['sequences']);
+    $b['audioOnly'] = sp_sync_add_gains($b['audioOnly']);
     $payload = array('playlistName' => $playlistName, 'sequences' => $b['sequences']);
     if (count($b['audioOnly'])) $payload['audioOnly'] = $b['audioOnly'];
     $r = sp_http($serverUrl, $token, 'POST', '/api/plugin/sync-sequences', json_encode($payload), 'application/json', 60);
@@ -288,6 +344,7 @@ function sp_sync_run($playlistName) {
     $synced = (is_array($data) && isset($data['synced'])) ? (int)$data['synced'] : count($b['sequences']);
     $leadTaken = count($b['audioOnly']) > 0 && is_array($data) && isset($data['audioOnly']) && is_numeric($data['audioOnly']);
     $summary = "synced $synced sequences" . ($readTags ? '' : ' (MP3 tags not read)');
+    if (is_array($data) && !empty($data['gains'])) $summary .= ', ' . (int)$data['gains'] . ' normalized (phones match)';
     if (count($b['audioOnly'])) {
         $summary .= $leadTaken ? ', ' . count($b['audioOnly']) . ' lead-in/out for phones only'
             : ', lead-in/out songs need ShowPilot v0.33.284-master.9 or newer';

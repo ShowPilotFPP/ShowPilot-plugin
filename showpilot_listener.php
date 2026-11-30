@@ -738,13 +738,21 @@ function resolveRemotePlaylistIndex($playlistName, $sequenceName, $serverIdx) {
 // The sync itself never runs in this loop (tags and audio uploads can take
 // a minute). The first time it is on, the current contents are recorded as
 // synced without a sync: changes from then on are synced.
+//
+// 0.14.36: FPP's Normalize gains (config/media_gain.json) count too, so a
+// song normalized in the File Manager reaches phones without pressing Sync
+// Now. Normalize writes that file after each song it measures, so a change
+// there waits SP_AUTOSYNC_GAIN_SETTLE_SEC for a batch to finish. Without
+// the file the record's hash is the playlist's alone, as before.
 // ============================================================
 define('SP_AUTOSYNC_SETTLE_SEC', 15);
+define('SP_AUTOSYNC_GAIN_SETTLE_SEC', 60);
 define('SP_AUTOSYNC_RETRY_SEC', 300);
 
 function sp_autosync_tick($playlist, array $config) {
     static $w = array('mtime' => null, 'changedAt' => 0, 'hash' => null, 'hashFor' => null,
-        'nextCheck' => 0, 'tried' => '', 'triedAt' => 0, 'baselineLogged' => false);
+        'nextCheck' => 0, 'tried' => '', 'triedAt' => 0, 'baselineLogged' => false,
+        'gainMtime' => null, 'gainChangedAt' => 0);
     if (sp_setting($config, 'autoSync', 'false') !== 'true' || $playlist === '') return;
     $now = time();
     if ($now < $w['nextCheck']) return;
@@ -763,9 +771,23 @@ function sp_autosync_tick($playlist, array $config) {
     }
     if ($now - $w['changedAt'] < SP_AUTOSYNC_SETTLE_SEC) return;   // still being edited
 
+    $gainPath = sp_media_gain_file();
+    clearstatcache(true, $gainPath);
+    $gainMtime = is_file($gainPath) ? (string)@filemtime($gainPath) : '';
+    if ($w['gainMtime'] !== $gainMtime) {
+        $w['gainChangedAt'] = $w['gainMtime'] === null ? 0 : $now;
+        $w['gainMtime'] = $gainMtime;
+    }
+    if ($now - $w['gainChangedAt'] < SP_AUTOSYNC_GAIN_SETTLE_SEC) return;   // Normalize still running
+    $key .= "\n" . $gainMtime;
+
     if ($w['hashFor'] !== $key) {
         $h = @md5_file($path);
         if ($h === false) return;
+        if ($gainMtime !== '') {
+            $g = @md5_file($gainPath);
+            if ($g !== false) $h = md5($h . $g);
+        }
         $w['hash'] = $h;
         $w['hashFor'] = $key;
     }
@@ -794,7 +816,7 @@ function sp_autosync_tick($playlist, array $config) {
 
     $w['tried'] = $tryKey;
     $w['triedAt'] = $now;
-    logEntry("Remote Playlist '$playlist' changed — starting an automatic sync");
+    logEntry("Remote Playlist '$playlist' or its songs' Normalize settings changed — starting an automatic sync");
     @shell_exec('/usr/bin/setsid /usr/bin/php ' . escapeshellarg($job) . ' ' . escapeshellarg($playlist) . ' ' . escapeshellarg($hash)
         . ' </dev/null >>' . escapeshellarg(sp_log_file()) . ' 2>&1 9<&- &');
 }

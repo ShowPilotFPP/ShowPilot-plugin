@@ -692,6 +692,29 @@ function spInputAttrs($pluginName, $key, $expr) {
           });
         });
 
+      // Songs normalized with FPP's own Normalize (FPP 10.3+, File Manager):
+      // send each one's volume change so ShowPilot applies it on phones too
+      // (ShowPilot v0.33.286-master.1+; older servers ignore it). Only where
+      // it still applies to the file, same check as fppd. A failure here
+      // just means no gains this time.
+      try {
+        const mediaNames = sequences.concat(audioOnly).map(function (x) { return x.mediaName; }).filter(Boolean);
+        if (mediaNames.length) {
+          const gRes = await fetch(pluginPageUrl('media_gains.php'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ names: mediaNames }),
+          });
+          const gData = gRes.ok ? await gRes.json() : null;
+          const gains = (gData && gData.gains) || {};
+          sequences.concat(audioOnly).forEach(function (x) {
+            if (x.mediaName && typeof gains[x.mediaName] === 'number') x.audioGainDb = gains[x.mediaName];
+          });
+        }
+      } catch (e) {
+        console.warn('Reading Normalize gains failed:', e);
+      }
+
       setStatus('syncStatus', 'Pushing ' + sequences.length + ' sequences to ShowPilot…', 'muted');
 
       // Route through the FPP-side proxy — same-origin, ad-blocker safe.
@@ -735,8 +758,9 @@ function spInputAttrs($pluginName, $key, $expr) {
         }
       }
 
+      const gainNote = data.gains ? ' · ' + data.gains + ' normalized (phones match)' : '';
       setStatus('syncStatus',
-        '✓ Synced ' + (data.synced || sequences.length) + ' sequences' + leadNote + audioSyncSummary,
+        '✓ Synced ' + (data.synced || sequences.length) + ' sequences' + leadNote + gainNote + audioSyncSummary,
         'success');
     } catch (err) {
       setStatus('syncStatus', 'Sync failed: ' + err.message, 'error');
