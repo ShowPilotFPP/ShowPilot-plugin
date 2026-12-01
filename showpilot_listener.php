@@ -1511,6 +1511,58 @@ function sp_hold_paused_song(&$held, $currentlyPlaying, $playlist) {
 }
 
 // ============================================================
+// PSA sent from ShowPilot (v0.14.37+, ShowPilot v0.33.287-master.1+)
+// ============================================================
+// The owner pressed Play now / Play next on ShowPilot's PSAs page or
+// Cockpit. ShowPilot puts { id, sequence, playlistIndex, when: 'now'|'next' }
+// on its answer to the position report until the PSA starts; this acts once
+// per id. Works in every viewer mode (a person pressed the button), and
+// ShowPilot hands out no vote winner or request until the PSA starts, so
+// nothing else takes FPP's insert slot meanwhile.
+//
+//   now  - Insert Playlist Immediate: FPP pauses the song and resumes it
+//          after the PSA. If one of our requests is playing, the PSA goes
+//          after it instead (a request isn't cut off, and nesting inserts
+//          from the request playlist misbehaves, ShowPilot GitHub #37).
+//   next - Insert Playlist After Current.
+//
+// The PSA becomes the only entry of the pending queue, so while it plays it
+// counts as ours (the show's own next song is reported, and nothing cuts into
+// it). A request that was waiting in FPP's insert slot is handed out again by
+// ShowPilot once the PSA starts, and goes in after the PSA.
+function sp_psa_now($pn, $fppStatus, $cfg, $requestNow, &$pendingQueue, $currentlyPlaying,
+                    $currentPlaylistNow, &$heldNext, &$lastPsaNowId, &$lastQueuedAt) {
+    $id  = (isset($pn->id) && is_string($pn->id)) ? substr($pn->id, 0, 64) : '';
+    $seq = (isset($pn->sequence) && is_string($pn->sequence)) ? $pn->sequence : '';
+    if ($id === '' || $seq === '' || $id === $lastPsaNowId) return;
+    $lastPsaNowId = $id;
+    if (empty($cfg['remotePlaylist'])) {
+        logEntry("WARN - PSA '$seq' not played: no Remote Playlist is set");
+        return;
+    }
+    $idx = resolveRemotePlaylistIndex($cfg['remotePlaylist'], $seq, isset($pn->playlistIndex) ? $pn->playlistIndex : null);
+    if ($idx === null) {
+        logEntry("WARN - PSA '$seq' is not in Remote Playlist '" . $cfg['remotePlaylist'] . "' - not playing it. Add it there, then Sync Now.");
+        return;
+    }
+    $fppPos = sp_fpp_insert_position($cfg['remotePlaylist'], $idx);
+    $requestPlaying = sp_request_playing($fppStatus, $cfg['remotePlaylist'], $requestNow,
+                                         $pendingQueue[0]['name'] ?? '', $currentlyPlaying);
+    $wantNow = isset($pn->when) && $pn->when === 'now';
+    $pendingQueue = array(['name' => $seq, 'idx' => intval($idx)]);
+    $lastQueuedAt = time();
+    if ($wantNow && !$requestPlaying) {
+        logEntry("PSA from ShowPilot: playing $seq now (FPP position $fppPos); '$currentlyPlaying' carries on after it");
+        insertPlaylistImmediate($cfg['remotePlaylist'], $fppPos);
+        sp_hold_paused_song($heldNext, $currentlyPlaying, $currentPlaylistNow);
+    } else {
+        logEntry("PSA from ShowPilot: $seq plays after the current song (FPP position $fppPos)"
+            . ($wantNow ? ", because a request is playing" : ""));
+        insertPlaylistAfterCurrent($cfg['remotePlaylist'], $fppPos);
+    }
+}
+
+// ============================================================
 // Main loop
 // ============================================================
 
@@ -1532,6 +1584,9 @@ $startedMidSong = true;       // false once FPP has been seen idle or a song has
 // The show's next song, kept for while a request plays on top of it:
 // array('name', 'exact', 'playlist') or null. See sp_held_next.
 $heldNext = null;
+// PSAs sent from ShowPilot's PSAs page / Cockpit (v0.14.37): the id of the last
+// one acted on (ShowPilot repeats it until the PSA starts).
+$lastPsaNowId = '';
 $lastHeartbeat = 0;
 $sequencesClearedWhenIdle = false;
 // Throttles the "not in Remote Playlist" warning — in interrupt mode the
@@ -1739,7 +1794,11 @@ while (true) {
     // what we had before this feature.
     if ($currentlyPlaying !== '' && isset($fppStatus->milliseconds_elapsed)) {
         $livePos = floatval($fppStatus->milliseconds_elapsed) / 1000.0;
-        ofReportPosition($currentlyPlaying, $livePos);
+        $posResp = ofReportPosition($currentlyPlaying, $livePos);
+        if (is_object($posResp) && isset($posResp->psaNow) && is_object($posResp->psaNow)) {
+            sp_psa_now($posResp->psaNow, $fppStatus, $cfg, $requestNow, $pendingQueue, $currentlyPlaying,
+                       $currentPlaylistNow, $heldNext, $lastPsaNowId, $lastQueuedAt);
+        }
     }
 
     // While one of our requests plays, FPP's live order shows only the
