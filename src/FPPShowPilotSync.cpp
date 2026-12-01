@@ -44,6 +44,41 @@
  * FPP has already started the cooled item when the jump lands, so it is
  * cut after a few milliseconds rather than never starting at all.
  *
+ * Requests across a schedule changeover:
+ *
+ * When the schedule stops a playlist gracefully (its end time, or a higher
+ * schedule row taking over) while a viewer request is playing, FPP lets the
+ * request finish, then hands back to the playlist the request interrupted:
+ * it resumes that playlist's paused item and plays it to the end before the
+ * next playlist can start. A request that was already lined up after the
+ * playing one is dropped. So a schedule item (often a long "static" filler)
+ * played on after the changeover, between and after the requests.
+ *
+ * Two parts here, both on FPP's playlist thread, driven by
+ * <media>/config/showpilot-request-pending.json, which the listener writes:
+ *   { "requestPlaylists": [ "<request pool playlist>", "ShowPilot Queue" ],
+ *     "interruptedPlaylist": "<name>",   // schedule playlist a request paused, or ""
+ *     "pending": { "playlist": "...", "position": <1-based>, "name": "...",
+ *                  "since": <epoch secs> } }   // or null
+ *  1. query_next of an inserted request playlist while FPP is stopping
+ *     gracefully: the request has just finished. Remember the request that
+ *     was lined up after it (FPP is about to drop it), and if the request had
+ *     paused a schedule item, stop the stack instead of letting that item
+ *     resume. (Player::GetPlaylistName() is the inserted playlist here, not
+ *     the schedule's; GetLevelCount() tells the two apart.) FPP defers a
+ *     stop called from here until the transition has unwound, which is just
+ *     after its hand-back; the paused item is
+ *     re-opened and closed again within the same playlist tick. The player
+ *     is then idle and the scheduler starts the next playlist.
+ *     The same when a schedule playlist itself finishes an item while it
+ *     stops gracefully (Interrupt Schedule off): FPP drops the request
+ *     queued after that item, so remember it.
+ *  2. query_next at the end of the next top-level playlist's lead-in: insert
+ *     the remembered request there, so it plays before that playlist's first
+ *     song (InsertPlaylistAsNext from query_next is the use FPP documents for
+ *     this hook). Requests after it chain on as usual.
+ * A playlist with a lead-out is left to FPP, which plays it as written.
+ *
  * Update notice (v0.14.22+):
  *
  * When the ShowPilot server says a newer plugin is out, the listener writes
@@ -75,10 +110,18 @@
 #include "MultiSync.h"
 #include "Player.h"
 #include "Warnings.h"
+#include "fppversion.h"
 
 #define SHOWPILOT_FIFO_PATH "/tmp/SHOWPILOT_FIFO"
 #define SHOWPILOT_COOLDOWN_FILE "/showpilot-cooldown-active.json"
 #define SHOWPILOT_UPDATE_FILE "/showpilot-update.json"
+#define SHOWPILOT_PENDING_FILE "/showpilot-request-pending.json"
+#define SHOWPILOT_CHANGEOVER_FILE "/showpilot-changeover.json"
+// How long a request remembered at a changeover waits for the next playlist
+// to reach the end of its lead-in.
+#define SHOWPILOT_CARRY_SECONDS 60
+// A pending request older than this is stale (the listener stopped updating).
+#define SHOWPILOT_PENDING_MAX_AGE 900
 
 // FPP_DIR_CONFIG resolves the real media dir on every current image; keep a
 // literal fallback so the plugin still builds against any tree lacking it.
@@ -95,6 +138,30 @@ static std::string ShowPilotUpdatePath() {
     return FPP_DIR_CONFIG(SHOWPILOT_UPDATE_FILE);
 #else
     return std::string("/home/fpp/media/config") + SHOWPILOT_UPDATE_FILE;
+#endif
+}
+
+static std::string ShowPilotPendingPath() {
+#ifdef FPP_DIR_CONFIG
+    return FPP_DIR_CONFIG(SHOWPILOT_PENDING_FILE);
+#else
+    return std::string("/home/fpp/media/config") + SHOWPILOT_PENDING_FILE;
+#endif
+}
+
+static std::string ShowPilotChangeoverPath() {
+#ifdef FPP_DIR_CONFIG
+    return FPP_DIR_CONFIG(SHOWPILOT_CHANGEOVER_FILE);
+#else
+    return std::string("/home/fpp/media/config") + SHOWPILOT_CHANGEOVER_FILE;
+#endif
+}
+
+static std::string ShowPilotPlaylistPath(const std::string &name) {
+#ifdef FPP_DIR_PLAYLIST
+    return FPP_DIR_PLAYLIST("/" + name + ".json");
+#else
+    return std::string("/home/fpp/media/playlists/") + name + ".json";
 #endif
 }
 
@@ -142,6 +209,13 @@ public:
                                   const std::string &section, int item) override
     {
         if (action != "query_next") return;
+        try {
+            // True when it inserted a request: the cooldown check runs when
+            // FPP comes back to this item after the request.
+            if (handleChangeover(playlist, section, item)) return;
+        } catch (...) {
+            LogWarn(VB_PLUGIN, "ShowPilot: changeover hook error (ignored)\n");
+        }
         try {
             handleQueryNext(playlist, section, item);
         } catch (...) {
@@ -291,6 +365,222 @@ private:
             if (v.isNumeric() && (time_t)v.asInt64() > now) out.insert(name);
         }
         return !out.empty();
+    }
+
+    // ---- Requests across a schedule changeover ---------------------------
+    struct PendingInfo {
+        std::set<std::string> requestPlaylists;
+        std::string interruptedPlaylist;   // schedule playlist a request paused, "" for none
+        bool hasPending = false;
+        std::string playlist;
+        int position = 0;      // 1-based, as FPP's Insert Playlist commands take it
+        std::string name;
+    };
+
+    // A request remembered when a request finished at a changeover, to be
+    // played at the end of the next playlist's lead-in. Guarded by m_carryMutex.
+    struct Carry {
+        std::string playlist;
+        int position = -1;     // 0-based, as Player::InsertPlaylistAsNext takes it
+        std::string name;
+        time_t until = 0;
+    };
+    std::mutex m_carryMutex;
+    Carry m_carry;
+
+    // FPP 10.0+ defers a stop or start called from inside a playlist
+    // callback until the transition has unwound; 9.x ran it inline, in the
+    // middle of the transition.
+    static bool fppDefersReentrantCalls()
+    {
+        static const int major = atoi(getFPPMajorVersion());
+        return major >= 10;
+    }
+
+    static bool loadPending(PendingInfo &out)
+    {
+        std::string path = ShowPilotPendingPath();
+        if (access(path.c_str(), R_OK) != 0) return false;
+        Json::Value root;
+        if (!LoadJsonFromFile(path, root) || !root.isObject()) return false;
+        const Json::Value &rp = root["requestPlaylists"];
+        if (rp.isArray()) {
+            for (const auto &x : rp) {
+                if (x.isString() && !x.asString().empty()) out.requestPlaylists.insert(x.asString());
+            }
+        }
+        if (out.requestPlaylists.empty()) return false;
+        if (root["interruptedPlaylist"].isString()) out.interruptedPlaylist = root["interruptedPlaylist"].asString();
+        const Json::Value &p = root["pending"];
+        if (p.isObject() && p["playlist"].isString() && p["name"].isString() &&
+            p["position"].isNumeric() && p["since"].isNumeric()) {
+            out.playlist = p["playlist"].asString();
+            out.position = p["position"].asInt();
+            out.name = p["name"].asString();
+            time_t since = (time_t)p["since"].asInt64();
+            time_t now = time(nullptr);
+            out.hasPending = !out.name.empty() && out.position > 0 &&
+                             out.requestPlaylists.count(out.playlist) &&
+                             since <= now + 60 && now - since <= SHOWPILOT_PENDING_MAX_AGE;
+        }
+        return true;
+    }
+
+    // Tells the listener which playlist a remembered request now plays in
+    // front of, so ShowPilot's "Up Next" names that playlist's first song
+    // instead of the old playlist's. The listener stops using it once that
+    // playlist plays a song of its own.
+    static void writeChangeoverNote(const std::string &playlistName)
+    {
+        Json::Value root;
+        root["playlist"] = playlistName;
+        root["at"] = (Json::Int64)time(nullptr);
+        Json::StreamWriterBuilder wb;
+        wb["indentation"] = "";
+        std::string json = Json::writeString(wb, root);
+        std::string path = ShowPilotChangeoverPath();
+        std::string tmp = path + ".tmp";
+        FILE *f = fopen(tmp.c_str(), "w");
+        if (!f) {
+            LogWarn(VB_PLUGIN, "ShowPilot: could not write %s: %s\n", tmp.c_str(), strerror(errno));
+            return;
+        }
+        bool ok = fwrite(json.data(), 1, json.size(), f) == json.size();
+        ok = (fclose(f) == 0) && ok;
+        if (ok) {
+            chmod(tmp.c_str(), 0644);
+            // The listener runs as fpp and removes the note when it's done.
+            if (struct passwd *pw = getpwnam("fpp")) {
+                if (chown(tmp.c_str(), pw->pw_uid, pw->pw_gid) != 0) { /* readable either way */ }
+            }
+        }
+        if (!ok || rename(tmp.c_str(), path.c_str()) != 0) {
+            unlink(tmp.c_str());
+            LogWarn(VB_PLUGIN, "ShowPilot: could not update %s\n", path.c_str());
+        }
+    }
+
+    // Lead-out items of a playlist on disk; -1 when it can't be read.
+    static int leadOutCount(const std::string &playlistName)
+    {
+        if (playlistName.empty() || playlistName.find('/') != std::string::npos) return -1;
+        Json::Value root;
+        if (!LoadJsonFromFile(ShowPilotPlaylistPath(playlistName), root) || !root.isObject()) return -1;
+        const Json::Value &lo = root["leadOut"];
+        return lo.isArray() ? (int)lo.size() : 0;
+    }
+
+    // Returns true when it inserted a remembered request.
+    bool handleChangeover(const Json::Value &playlist, const std::string &section, int item)
+    {
+        if (!fppDefersReentrantCalls()) return false;
+        std::string name = playlist.get("name", "").asString();
+        if (name.empty()) return false;
+        std::shared_ptr<Playlist> cur = Player::INSTANCE.PlaylistSnapshot();
+        if (!cur || cur->GetPlaylistName() != name) return false;
+        bool nested = cur->GetLevelCount() > 1;
+
+        if (nested) {
+            // An inserted playlist finished an item. While FPP is stopping
+            // gracefully it ends that playlist now (after a lead-in or main
+            // item) and hands back to the playlist below it.
+            if (section != "LeadIn" && section != "MainPlaylist") return false;
+            if (Player::INSTANCE.GetStatus() != FPP_STATUS_STOPPING_GRACEFULLY) return false;
+            PendingInfo info;
+            if (!loadPending(info) || !info.requestPlaylists.count(name)) return false;
+            Json::Value cfg = Player::INSTANCE.GetConfig();
+            if (cfg.get("name", "").asString() != name) return false;
+            if (cfg["leadOut"].isArray() && !cfg["leadOut"].empty()) return false;   // FPP plays it next
+
+            std::string ended = entryName(playlist["currentEntry"]);
+            {
+                std::lock_guard<std::mutex> lk(m_carryMutex);
+                m_carry = Carry();
+                if (info.hasPending && info.name != ended) {
+                    m_carry.playlist = info.playlist;
+                    m_carry.position = info.position - 1;
+                    m_carry.name = info.name;
+                    m_carry.until = time(nullptr) + SHOWPILOT_CARRY_SECONDS;
+                }
+            }
+            if (info.hasPending && info.name != ended) {
+                LogInfo(VB_PLUGIN, "ShowPilot: request '%s' finished as the schedule changes over; '%s' plays first in the next playlist\n",
+                        ended.c_str(), info.name.c_str());
+            }
+            const std::string &top = info.interruptedPlaylist;
+            if (top.empty()) return false;   // no schedule item paused under the request
+
+            int leadOut = leadOutCount(top);
+            if (leadOut != 0) {
+                LogInfo(VB_PLUGIN, "ShowPilot: '%s' has a lead-out (or can't be read); FPP finishes it as written\n",
+                        top.c_str());
+                return false;
+            }
+            // FPP defers this until the request playlist has gone idle and
+            // handed back, then stops the playlist it handed back to.
+            Player::INSTANCE.StopNow(Player::INSTANCE.GetForceStopped() ? 1 : 0);
+            LogInfo(VB_PLUGIN, "ShowPilot: request '%s' finished while '%s' stops gracefully; ending '%s' instead of resuming the item the request interrupted\n",
+                    ended.c_str(), top.c_str(), top.c_str());
+            return false;
+        }
+
+        // Top-level schedule playlist finishing an item while it stops
+        // gracefully: FPP ends it now and drops a request queued after the
+        // item (Interrupt Schedule off). Remember that request too.
+        if (Player::INSTANCE.GetStatus() == FPP_STATUS_STOPPING_GRACEFULLY) {
+            if (section != "LeadIn" && section != "MainPlaylist") return false;
+            PendingInfo info;
+            if (!loadPending(info) || info.requestPlaylists.count(name) || !info.hasPending) return false;
+            Json::Value cfg = Player::INSTANCE.GetConfig();
+            if (cfg.get("name", "").asString() != name) return false;
+            if (cfg["leadOut"].isArray() && !cfg["leadOut"].empty()) return false;   // FPP plays it next
+            {
+                std::lock_guard<std::mutex> lk(m_carryMutex);
+                // Already remembered when the request before it ended (FPP
+                // then hands back to this playlist's finished item).
+                if (m_carry.name == info.name && time(nullptr) <= m_carry.until) return false;
+                m_carry.playlist = info.playlist;
+                m_carry.position = info.position - 1;
+                m_carry.name = info.name;
+                m_carry.until = time(nullptr) + SHOWPILOT_CARRY_SECONDS;
+            }
+            LogInfo(VB_PLUGIN, "ShowPilot: '%s' finished its item as the schedule changes over; '%s', queued after it, plays first in the next playlist\n",
+                    name.c_str(), info.name.c_str());
+            return false;
+        }
+
+        // Top-level playlist: at the end of its lead-in, play the request
+        // remembered at the changeover.
+        if (section != "LeadIn") return false;
+        if (Player::INSTANCE.GetStatus() != FPP_STATUS_PLAYLIST_PLAYING) return false;
+        Carry c;
+        {
+            std::lock_guard<std::mutex> lk(m_carryMutex);
+            if (m_carry.name.empty()) return false;
+            if (time(nullptr) > m_carry.until) {
+                LogInfo(VB_PLUGIN, "ShowPilot: no playlist reached the end of its lead-in in time; '%s' is left to the listener\n",
+                        m_carry.name.c_str());
+                m_carry = Carry();
+                return false;
+            }
+            c = m_carry;
+        }
+        Json::Value cfg = Player::INSTANCE.GetConfig();
+        if (cfg.get("name", "").asString() != name) return false;
+        int leadIn = cfg["leadIn"].isArray() ? (int)cfg["leadIn"].size() : 0;
+        if (item + 1 < leadIn) return false;    // the rest of the lead-in runs first
+        PendingInfo info;
+        if (loadPending(info) && info.requestPlaylists.count(name)) return false;
+        {
+            std::lock_guard<std::mutex> lk(m_carryMutex);
+            if (m_carry.name != c.name) return false;
+            m_carry = Carry();
+        }
+        Player::INSTANCE.InsertPlaylistAsNext(c.playlist, c.position, c.position);
+        writeChangeoverNote(name);
+        LogInfo(VB_PLUGIN, "ShowPilot: playing '%s', waiting since the changeover, before '%s' starts its songs\n",
+                c.name.c_str(), name.c_str());
+        return true;
     }
 
     void handleQueryNext(const Json::Value &playlist, const std::string &section, int item)
