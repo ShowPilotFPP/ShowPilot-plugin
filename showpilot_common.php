@@ -257,6 +257,30 @@ function sp_clear_queue() {
     return $ok;
 }
 
+// Used by the Clear Cooldowns FPP command (needs ShowPilot
+// v0.33.287-master.6+ or ShowPilot-Lite v0.5.146+): every song can be
+// picked again right away, like Clear all under Cooling down on ShowPilot's
+// Queue page. Each song cools down again the next time it plays.
+function sp_clear_cooldowns() {
+    if (!sp_command_allowed('Clear cooldowns')) return false;
+    $r = sp_http(sp_server_url(), sp_get_show_token(), 'POST', '/api/plugin/cooldowns/clear', '{}');
+    if ($r === null) {
+        sp_log('Clear cooldowns not sent — ShowPilot Server URL or Show Token not configured', 'command');
+        return false;
+    }
+    $ok = $r['status'] >= 200 && $r['status'] < 300;
+    if ($ok) {
+        $data = json_decode((string)$r['body'], true);
+        $n = (is_array($data) && isset($data['cleared'])) ? (int)$data['cleared'] : null;
+        sp_log('Clear cooldowns: OK' . ($n === null ? '' : " ($n song" . ($n === 1 ? ' was' : 's were') . ' cooling down)'), 'command');
+    } elseif ($r['status'] === 404) {
+        sp_log('Clear cooldowns: failed (HTTP 404) — the ShowPilot server may be older than v0.33.287-master.6 (Lite v0.5.146)', 'command');
+    } else {
+        sp_log('Clear cooldowns: failed (HTTP ' . $r['status'] . ')', 'command');
+    }
+    return $ok;
+}
+
 // Used by the Enable/Disable Category FPP commands (needs ShowPilot
 // v0.33.249+). The name is matched without regard to case.
 // Make a ShowPilot viewer page (template) live by name (ShowPilot v0.33.249+).

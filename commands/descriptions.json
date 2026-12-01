@@ -81,6 +81,11 @@
     "args": []
   },
   {
+    "name": "ShowPilot - Clear Cooldowns",
+    "script": "clear_cooldowns.php",
+    "args": []
+  },
+  {
     "name": "ShowPilot - Set Viewer Page",
     "script": "set_viewer_page.php",
     "args": [

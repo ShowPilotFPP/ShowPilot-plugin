@@ -90,9 +90,10 @@ The plugin exposes several commands you can schedule via FPP's command preset/sc
 | ShowPilot - Turn Interrupt Schedule Off | Force-off the same |
 | ShowPilot - Enable Category / Disable Category | Switches a ShowPilot category on or off (needs ShowPilot v0.33.249+) |
 | ShowPilot - Clear Queue | Empties ShowPilot's request queue (needs ShowPilot v0.33.249+) |
+| ShowPilot - Clear Cooldowns | Lets viewers pick every song again right away, so a show night doesn't start with songs still cooling down from the night before; each song cools down again the next time it plays (needs ShowPilot v0.33.287-master.6+ or ShowPilot-Lite v0.5.146+) |
 | ShowPilot - Set Viewer Page | Makes one of your ShowPilot viewer pages live; pick it from the list (needs ShowPilot v0.33.249+) |
 
-A typical setup: schedule "Turn Viewer Control On" 30 minutes before showtime, "Clear Queue" and "Switch to Listen Only Mode" a few minutes before the end so the last songs and outro can still be heard on phones, and "Turn Viewer Control Off" at end-of-night.
+A typical setup: schedule "Turn Viewer Control On" and "Clear Cooldowns" 30 minutes before showtime, "Clear Queue" and "Switch to Listen Only Mode" a few minutes before the end so the last songs and outro can still be heard on phones, and "Turn Viewer Control Off" at end-of-night.
 
 ## Architecture
 
