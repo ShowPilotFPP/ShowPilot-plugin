@@ -182,12 +182,16 @@ function ofReportPosition($sequenceName, $secondsPlayed) {
 // from FPP's live play order (shuffle included) and is the truth -- an empty
 // name then means "nothing knowable is next", so ShowPilot must not guess
 // from playlist order. Older servers ignore the extra field.
-function ofReportNext($sequenceName, $exact = false, $startsInMs = null) {
+function ofReportNext($sequenceName, $exact = false, $startsInMs = null, $returnPoint = false) {
     global $spLastRttMs;
     $body = array(
         'sequence' => $sequenceName,
         'exact'    => (bool)$exact,
     );
+    // The schedule continues with this song once the requests are done (a
+    // new playlist started under them at a changeover). Servers that don't
+    // know the field ignore it.
+    if ($returnPoint) $body['returnPoint'] = true;
     // When it starts (ShowPilot v0.33.284-master.8+; older servers ignore
     // it), with the last request's round trip so the server can allow for
     // the time this one takes to arrive.
@@ -1106,6 +1110,74 @@ function sp_hard_stop_in($fppStatus) {
     return $cut - $now;
 }
 
+// ============================================================
+// Graceful changeover
+// ============================================================
+// When the schedule stops a playlist gracefully while a request plays, FPP
+// lets the request finish, drops whatever was lined up after it, and resumes
+// the schedule item the request interrupted until that ends. The native hook
+// (src/FPPShowPilotSync.cpp) fixes both at the request's end: it stops the
+// playlist instead of resuming the item, and plays the request that was lined
+// up at the end of the next playlist's lead-in. With Interrupt Schedule off
+// it also remembers the request queued after a schedule item that ends
+// during a graceful stop (FPP drops that too). This file tells it which
+// playlists are ShowPilot's, which schedule playlist a request paused (''
+// for none), and which request FPP has been given but not started yet (null
+// if none).
+$requestPendingFile = $settings['configDirectory'] . '/showpilot-request-pending.json';
+$requestPendingWritten = null;
+
+// Publishes the listener's current view (called every loop; writes on change).
+// Only one request at a time can be handed on: with the ShowPilot Queue
+// playlist (older servers) the lined-up songs are a range, not one request.
+function sp_publish_request_pending() {
+    global $cfg, $pendingQueue, $serverOneAtATime, $scheduleInterrupted;
+    $pending = null;
+    if ($serverOneAtATime && count($pendingQueue) === 1 && isset($pendingQueue[0]['pos'])) {
+        $pending = array(
+            'playlist' => $cfg['remotePlaylist'],
+            'position' => intval($pendingQueue[0]['pos']),
+            'name'     => $pendingQueue[0]['name'],
+            'since'    => intval($pendingQueue[0]['at']),
+        );
+    }
+    sp_write_request_pending(array($cfg['remotePlaylist'], QUEUE_PLAYLIST), $scheduleInterrupted, $pending);
+}
+
+function sp_write_request_pending($requestPlaylists, $interrupted, $pending) {
+    global $requestPendingFile, $requestPendingWritten;
+    $data = array(
+        'requestPlaylists'    => array_values(array_filter($requestPlaylists, 'strlen')),
+        'interruptedPlaylist' => (string)$interrupted,
+        'pending'             => $pending,
+    );
+    $json = json_encode($data, JSON_PRETTY_PRINT);
+    if ($json === $requestPendingWritten) return;
+    $tmp = $requestPendingFile . '.tmp';
+    if (@file_put_contents($tmp, $json) === false) {
+        logEntry("[changeover] ERROR: could not write $tmp");
+        return;
+    }
+    @chmod($tmp, 0644);   // fppd reads it; see saveActiveCooldowns()
+    if (!@rename($tmp, $requestPendingFile)) {
+        @unlink($tmp);
+        logEntry("[changeover] ERROR: could not update $requestPendingFile");
+        return;
+    }
+    $requestPendingWritten = $json;
+}
+
+// The bottom (schedule's) playlist of FPP's stack. While a request plays,
+// current_playlist and the scheduler both name the inserted request playlist;
+// FPP lists the playlists below it in breadcrumbs, outermost first.
+function sp_top_playlist($fppStatus) {
+    if (isset($fppStatus->breadcrumbs) && is_array($fppStatus->breadcrumbs) && !empty($fppStatus->breadcrumbs)
+        && is_string($fppStatus->breadcrumbs[0])) {
+        return $fppStatus->breadcrumbs[0];
+    }
+    return isset($fppStatus->current_playlist->playlist) ? (string)$fppStatus->current_playlist->playlist : '';
+}
+
 function insertPlaylistAfterCurrent($playlistName, $startIndex, $endIndex = null) {
     // Insert a range from the remote playlist after the current song.
     // Passing start != end queues multiple songs FPP can skip through.
@@ -1374,6 +1446,76 @@ function sp_next_start_in_ms($live, $fppStatus, $nextName, $cooled) {
 // exact=false keeps ShowPilot's own fallbacks (vote/queue/baseline/order).
 $liveNextCache = array('key' => '', 'at' => 0, 'result' => null);
 
+// Graceful changeover: the native hook plays the request remembered at the
+// changeover at the end of the next playlist's lead-in, and writes this note
+// naming that playlist. While requests play there, the schedule continues
+// with that playlist's first song, not with the old playlist's song the
+// first request interrupted (which ShowPilot otherwise keeps as "Up Next").
+$changeoverNoteFile = $settings['configDirectory'] . '/showpilot-changeover.json';
+$changeoverNoteDone = 0;      // 'at' of a note whose playlist has since played a song of its own
+const SP_CHANGEOVER_NOTE_MAX_AGE = 7200;
+
+// The playlist the requests now playing were put in front of at a changeover,
+// or '' when that isn't what's happening. $requestPlaying: sp_request_playing.
+function sp_changeover_playlist($fppStatus, $requestPlaying) {
+    global $changeoverNoteFile, $changeoverNoteDone;
+    if (!is_readable($changeoverNoteFile)) return '';
+    $note = json_decode((string)@file_get_contents($changeoverNoteFile), true);
+    if (!is_array($note) || !isset($note['playlist']) || !is_string($note['playlist'])
+        || $note['playlist'] === '' || !isset($note['at']) || !is_numeric($note['at'])) return '';
+    $at = intval($note['at']);
+    if ($at === $changeoverNoteDone || time() - $at > SP_CHANGEOVER_NOTE_MAX_AGE) return '';
+    $target = $note['playlist'];
+    if (!$requestPlaying) {
+        // The status read just before the hook wrote the note can still show
+        // the lead-in; the request starts right after it.
+        if (time() - $at < 3) return '';
+        // The playlist is playing its own songs (or another one runs now): done.
+        $changeoverNoteDone = $at;
+        @unlink($changeoverNoteFile);
+        return '';
+    }
+    return sp_top_playlist($fppStatus) === $target ? $target : '';
+}
+
+// Cooldowns the native hook enforces for a playlist.
+function sp_cooled_for($playlist) {
+    global $activeCooldowns, $cooldownExclude;
+    $cooled = array();
+    if (!in_array($playlist, $cooldownExclude, true)) {
+        $now = time();
+        foreach ($activeCooldowns as $n => $until) if ($until > $now) $cooled[(string)$n] = true;
+    }
+    return $cooled;
+}
+
+// "Next" while requests play in front of a new playlist at a changeover: the
+// show goes on with that playlist's first song. returnPoint tells ShowPilot
+// to show it after the requests (it otherwise keeps the old playlist's song).
+// Requests still queued come first there. null when that isn't happening.
+// Called on every loop: it also notices when that playlist plays its own songs.
+function sp_changeover_next($fppStatus, $requestPlaying) {
+    $target = sp_changeover_playlist($fppStatus, $requestPlaying);
+    if ($target === '') return null;
+    $first = sp_first_main_song($target, sp_cooled_for($target));
+    if ($first === null) return null;
+    return array('name' => $first, 'exact' => true, 'returnPoint' => true);
+}
+
+// First song of $playlist's main section, as FPP starts it after the lead-in
+// (the hook's cooldown skip included). A random playlist's order isn't on
+// disk: '' then, so "Up Next" shows nothing rather than a wrong song.
+function sp_first_main_song($playlist, $cooled) {
+    $data = sp_read_playlist($playlist);
+    if ($data === null || !isset($data['mainPlaylist']) || !is_array($data['mainPlaylist'])) return null;
+    if (!empty($data['random'])) return '';
+    // Read as if the lead-in's last item were playing.
+    $data['leadIn'] = array(array('isPlaying' => true));
+    unset($data['leadOut']);
+    $n = sp_next_from_live($data, $cooled);
+    return $n === null ? '' : $n;
+}
+
 function getNextScheduledSequence($fppStatus, $currentlyPlaying, $remotePlaylist) {
     global $activeCooldowns, $cooldownExclude, $liveNextCache;
     $none = array('name' => '', 'exact' => false);
@@ -1387,17 +1529,13 @@ function getNextScheduledSequence($fppStatus, $currentlyPlaying, $remotePlaylist
     if ($currentPlaylist === "") return $none;
 
     // While one of our requests plays, the main loop reports the show's
-    // return point instead (sp_request_playing, sp_held_next) and doesn't
-    // call this. The Remote Playlist on its own is NOT a request: it can be
-    // the very playlist the show runs, and then its live order is the answer.
+    // return point instead (sp_request_playing, sp_held_next, and
+    // sp_changeover_next at a graceful changeover) and doesn't call this.
+    // The Remote Playlist on its own is NOT a request: it can be the very
+    // playlist the show runs, and then its live order is the answer.
     if ($currentPlaylist === QUEUE_PLAYLIST) return $none;
 
-    // Cooldowns the native hook enforces for this playlist.
-    $cooled = array();
-    if (!in_array($currentPlaylist, $cooldownExclude, true)) {
-        $now = time();
-        foreach ($activeCooldowns as $n => $until) if ($until > $now) $cooled[(string)$n] = true;
-    }
+    $cooled = sp_cooled_for($currentPlaylist);
 
     // Live order from fppd. Fetched again on every song change, cooldown
     // change, or after a few seconds -- not on every 0.5s tick.
@@ -1570,6 +1708,8 @@ $lastPlayingReported = "";
 $lastNextReported = "";
 $lastNextExact = false;
 $lastNextStartsAt = null;
+$lastNextReturn = false;
+$lastNextPlaying = '';
 $lastQueuedAt = 0;
 $lastWasRemote = false;       // Tracks previous loop's $playingFromRemote value
 // Pending queue: array of ['name' => sequenceName, 'idx' => playlistIndex]
@@ -1610,6 +1750,11 @@ $hardStopHolding = false;
 $hardStopCatchUpUntil = 0;
 $hardStopHeldIn = '';         // playlist that was running when the hold began
 $hardStopCutAt = 0;           // when the schedule was due to cut that playlist off
+// Graceful changeover (see sp_write_request_pending and the C++ hook).
+$scheduleInterrupted = '';    // schedule playlist whose item a request paused; '' once a schedule item plays again
+$gracefulStopFrom = '';       // top-level playlist last seen stopping gracefully
+$gracefulStopAt = 0;          // when it was last seen stopping
+$gracefulCatchUpArmed = false;
 
 // On startup: repair any playlists left edited by pre-0.14 versions, then
 // publish the current cooldown state for the C++ hook.
@@ -1696,7 +1841,16 @@ while (true) {
             $lastNextReported = '';
             $lastNextExact = false;
             $lastNextStartsAt = null;
-            $pendingQueue = array();
+            $lastNextReturn = false;
+            if (!empty($pendingQueue) && time() - $gracefulStopAt <= 30) {
+                // Between playlists at a graceful changeover: the native hook
+                // plays this request when the next playlist starts. Forgetting
+                // it here would insert it a second time.
+                logEntry_verbose("FPP idle between playlists; '" . $pendingQueue[0]['name'] . "' plays when the next one starts");
+            } else {
+                $pendingQueue = array();
+            }
+            $scheduleInterrupted = '';
             $requestNow = '';
             $startedMidSong = false;
             $heldNext = null;
@@ -1704,6 +1858,7 @@ while (true) {
             $lastQueuedAt = 0;
             $lastWasRemote = false;
             logEntry_verbose("FPP idle. Cleared sequences on server.");
+            sp_publish_request_pending();
         }
         usleep($cfg['fppStatusCheckTime'] * 1000000);
         continue;
@@ -1764,7 +1919,11 @@ while (true) {
             // Not one of ours — schedule resumed, clear pending queue.
             // But don't clear if we're still playing from ShowPilot Queue
             // (FPP is advancing through our queued range).
-            if (!sp_request_playing($fppStatus, $cfg['remotePlaylist'], $requestNow, $pendingQueue[0]['name'] ?? '', $currentlyPlaying) && !empty($pendingQueue)) {
+            $requestPlayingNow = sp_request_playing($fppStatus, $cfg['remotePlaylist'], $requestNow, $pendingQueue[0]['name'] ?? '', $currentlyPlaying);
+            if (!$requestPlayingNow) {
+                $scheduleInterrupted = '';
+            }
+            if (!$requestPlayingNow && !empty($pendingQueue)) {
                 logEntry_verbose("Schedule resumed; clearing pending queue");
                 $pendingQueue = array();
             }
@@ -1805,8 +1964,14 @@ while (true) {
     // request's copy, so report where the show goes back to instead: the next
     // song as last worked out while the show played. A paused show (FPP's
     // pause, or the moment an immediate insert pauses it) keeps its answer too.
+    // At a graceful changeover the requests play in front of the next
+    // playlist instead: its first song comes after them (sp_changeover_next).
     $statusNow = $fppStatus->status_name ?? '';
-    if (sp_request_playing($fppStatus, $cfg['remotePlaylist'], $requestNow, $pendingQueue[0]['name'] ?? '', $currentlyPlaying)) {
+    $requestPlayingNow = sp_request_playing($fppStatus, $cfg['remotePlaylist'], $requestNow, $pendingQueue[0]['name'] ?? '', $currentlyPlaying);
+    $changeoverNext = sp_changeover_next($fppStatus, $requestPlayingNow);
+    if ($changeoverNext !== null) {
+        $next = $changeoverNext;
+    } elseif ($requestPlayingNow) {
         $next = sp_held_next($heldNext, sp_playlist_underneath($fppStatus));
     } elseif ($statusNow === 'paused') {
         $next = sp_held_next($heldNext, $currentPlaylistNow);
@@ -1818,17 +1983,23 @@ while (true) {
         }
     }
     $nextAt = isset($next['startsAt']) ? $next['startsAt'] : null;
+    $nextReturn = !empty($next['returnPoint']);
     // Re-send when the start time moves (a pause/resume, a corrected estimate).
     $timingChanged = ($nextAt === null) !== ($lastNextStartsAt === null)
         || ($nextAt !== null && abs($nextAt - $lastNextStartsAt) > 40);
-    if ($next['name'] !== $lastNextReported || $next['exact'] !== $lastNextExact || $timingChanged) {
+    // A return point is sent again at each song change: a request added
+    // meanwhile can make ShowPilot save the playing request as one.
+    if ($next['name'] !== $lastNextReported || $next['exact'] !== $lastNextExact || $timingChanged
+        || $nextReturn !== $lastNextReturn || ($nextReturn && $currentlyPlaying !== $lastNextPlaying)) {
         // Always report — including empty string, so server clears its value
         $startsIn = $nextAt === null ? null : (int)round($nextAt - microtime(true) * 1000);
         if ($startsIn !== null && $startsIn < -1000) $startsIn = null;
-        ofReportNext($next['name'], $next['exact'], $startsIn);
+        ofReportNext($next['name'], $next['exact'], $startsIn, $nextReturn);
         $lastNextReported = $next['name'];
         $lastNextExact = $next['exact'];
         $lastNextStartsAt = $nextAt;
+        $lastNextReturn = $nextReturn;
+        $lastNextPlaying = $currentlyPlaying;
     }
 
     // Check whether we should queue a viewer-selected sequence
@@ -1960,6 +2131,25 @@ while (true) {
     }
     $hardStopHolding = $holdForHardStop;
 
+    // Graceful changeover: the native hook plays the request lined up at the
+    // changeover once the next playlist's lead-in is done. A request ShowPilot
+    // handed out too late for that (or a next playlist with no lead-in) gets
+    // the same catch-up as after a hard stop.
+    $topNow = sp_top_playlist($fppStatus);
+    if ($statusName === 'stopping gracefully') {
+        if ($topNow !== $gracefulStopFrom || time() - $gracefulStopAt > 30) {
+            logEntry_verbose("'$topNow' is stopping gracefully; requests keep playing and the next playlist starts after them");
+            $gracefulCatchUpArmed = false;
+        }
+        $gracefulStopFrom = $topNow;
+        $gracefulStopAt = time();
+    } elseif ($gracefulStopAt > 0 && !$gracefulCatchUpArmed && $statusName === 'playing'
+        && $topNow !== '' && $topNow !== $gracefulStopFrom && time() - $gracefulStopAt <= 15
+        && $cachedMode === 'JUKEBOX' && !$holdForHardStop) {
+        $gracefulCatchUpArmed = true;
+        $hardStopCatchUpUntil = time() + 10;
+    }
+
     // Catch-up: in the first seconds of the new playlist's first song, ask
     // ShowPilot once and cut a waiting request in straight away, even if
     // Interrupt Schedule is off. FPP pauses the song and carries on from
@@ -1981,9 +2171,8 @@ while (true) {
         $state = ofGetState();
         if ($state !== null && $catchUpNow) {
             $hardStopCatchUpUntil = 0;   // asked once; any answer ends the catch-up
-            if (isset($state->nextRequest)) {
-                logEntry("Playlist changed after a hard stop; playing the waiting request first");
-            }
+            // Logged where a request is actually inserted: at a graceful
+            // changeover the native hook has usually played it already.
         }
         if ($state !== null) {
             // Record cooldowns for the C++ playlist hook. No playlist files
@@ -2058,12 +2247,15 @@ while (true) {
                 // list also slipped old songs back into that playlist.
                 $already = (count($pendingQueue) === 1 && $pendingQueue[0]['name'] === $nextSeq);
                 if (!$already) {
-                    $pendingQueue = array(['name' => $nextSeq, 'idx' => intval($nextIdx)]);
                     $lastQueuedAt = time();
                     $fppPos = sp_fpp_insert_position($cfg['remotePlaylist'], $nextIdx);
+                    // pos/at: handed on at a graceful changeover (sp_publish_request_pending).
+                    $pendingQueue = array(['name' => $nextSeq, 'idx' => intval($nextIdx), 'pos' => $fppPos, 'at' => time()]);
                     if (!$playingFromRemote && $effectiveInterrupt) {
+                        if ($catchUpNow) logEntry("Playlist changed at the schedule's changeover; playing the waiting request first");
                         logEntry("Interrupting schedule with: $nextSeq at playlist index $nextIdx"
                             . ($fppPos !== intval($nextIdx) ? " (FPP position $fppPos after the lead-in)" : ""));
+                        $scheduleInterrupted = sp_top_playlist($fppStatus);
                         insertPlaylistImmediate($cfg['remotePlaylist'], $fppPos);
                         sp_hold_paused_song($heldNext, $currentlyPlaying, $currentPlaylistNow);
                     } else {
@@ -2094,8 +2286,10 @@ while (true) {
                     if (!$playingFromRemote && $queueCount === 1 && ($effectiveInterrupt || $raceInterrupt)) {
                         // First request, main playlist playing — interrupt immediately
                         $fppPos = sp_fpp_insert_position($cfg['remotePlaylist'], $nextIdx);
+                        if ($catchUpNow) logEntry("Playlist changed at the schedule's changeover; playing the waiting request first");
                         logEntry("Interrupting schedule with: $nextSeq at playlist index $nextIdx"
                             . ($fppPos !== intval($nextIdx) ? " (FPP position $fppPos after the lead-in)" : ""));
+                        $scheduleInterrupted = sp_top_playlist($fppStatus);
                         insertPlaylistImmediate($cfg['remotePlaylist'], $fppPos);
                         sp_hold_paused_song($heldNext, $currentlyPlaying, $currentPlaylistNow);
                     } elseif ($rebuilt && $queueCount > 1) {
@@ -2136,6 +2330,7 @@ while (true) {
     }
     // Keep the hook's exclude list in sync with the configured request pool.
     setCooldownExclude(array($cfg['remotePlaylist'], QUEUE_PLAYLIST));
+    sp_publish_request_pending();
 
     usleep($cfg['fppStatusCheckTime'] * 1000000);
 }
