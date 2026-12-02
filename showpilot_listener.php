@@ -687,8 +687,11 @@ function readFppPlaylistSequences($playlistName) {
         $position++;  // Increment for EVERY item — this is the FPP playlist position (1-indexed)
         if ($sequenceFile === '') continue;
 
-        // Strip .fseq / .mp3 / etc. for the "name"
-        $name = pathinfo($sequenceFile, PATHINFO_FILENAME);
+        // Strip .fseq / .mp3 / etc. for the "name". Trimmed (0.14.39): a file
+        // named "Song .fseq" (space before the extension) gave "Song ", while
+        // ShowPilot trims names, so a request for it never matched and was
+        // skipped.
+        $name = trim(pathinfo($sequenceFile, PATHINFO_FILENAME));
 
         $result[] = array(
             'name'            => $name,
@@ -719,7 +722,7 @@ function resolveRemotePlaylistIndex($playlistName, $sequenceName, $serverIdx) {
 
     $first = null;
     foreach ($items as $item) {
-        if (strcasecmp($item['name'], $sequenceName) !== 0) continue;
+        if (strcasecmp($item['name'], trim((string)$sequenceName)) !== 0) continue;
         if ($serverIdx !== null && $item['playlistIndex'] === intval($serverIdx)) {
             return $item['playlistIndex'];
         }
