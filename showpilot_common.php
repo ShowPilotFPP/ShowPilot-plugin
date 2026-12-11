@@ -281,6 +281,41 @@ function sp_clear_cooldowns() {
     return $ok;
 }
 
+// Play a song next / now through ShowPilot (needs ShowPilot v0.33.288-beta.9+).
+// $kind 'song' = the song named; 'category' = a random song from that
+// ShowPilot category. ShowPilot sends it back the same way as a PSA from its
+// PSAs page (plugin 0.14.37+), so votes and requests wait and play after it.
+function sp_play_song($kind, $name, $when) {
+    $name = trim((string)$name);
+    $when = ($when === 'now') ? 'now' : 'next';
+    $what = ($kind === 'category' ? "Play a random song from '$name'" : "Play '$name'") . ($when === 'now' ? ' now' : ' next');
+    if (!sp_command_allowed($what)) return false;
+    if ($name === '') {
+        sp_log("$what: no " . ($kind === 'category' ? 'category' : 'song') . " given - set it in the command's field", 'command');
+        return false;
+    }
+    $body = array('when' => $when);
+    if ($kind === 'category') $body['category'] = $name; else $body['song'] = $name;
+    $r = sp_http(sp_server_url(), sp_get_show_token(), 'POST', '/api/plugin/play-song', json_encode($body));
+    if ($r === null) {
+        sp_log("$what not sent - ShowPilot Server URL or Show Token not configured", 'command');
+        return false;
+    }
+    $data = json_decode((string)$r['body'], true);
+    $ok = $r['status'] >= 200 && $r['status'] < 300;
+    if ($ok) {
+        $title = (is_array($data) && isset($data['title']) && is_string($data['title'])) ? $data['title'] : $name;
+        sp_log("$what: OK ('$title')", 'command');
+    } elseif (is_array($data) && isset($data['error']) && is_string($data['error'])) {
+        sp_log("$what: " . substr($data['error'], 0, 200), 'command');
+    } elseif ($r['status'] === 404) {
+        sp_log("$what: failed (HTTP 404) - the ShowPilot server may be older than v0.33.288-beta.9", 'command');
+    } else {
+        sp_log("$what: failed (HTTP " . $r['status'] . ')', 'command');
+    }
+    return $ok;
+}
+
 // Used by the Enable/Disable Category FPP commands (needs ShowPilot
 // v0.33.249+). The name is matched without regard to case.
 // Make a ShowPilot viewer page (template) live by name (ShowPilot v0.33.249+).

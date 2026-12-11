@@ -1549,14 +1549,18 @@ function sp_psa_now($pn, $fppStatus, $cfg, $requestNow, &$pendingQueue, $current
     $requestPlaying = sp_request_playing($fppStatus, $cfg['remotePlaylist'], $requestNow,
                                          $pendingQueue[0]['name'] ?? '', $currentlyPlaying);
     $wantNow = isset($pn->when) && $pn->when === 'now';
+    // ShowPilot v0.33.288-beta.9+ also sends ordinary songs this way (Custom
+    // Triggers, the Play Song commands): kind 'trigger'. Same handling; only
+    // the log wording differs.
+    $what = (isset($pn->kind) && $pn->kind === 'trigger') ? 'Song' : 'PSA';
     $pendingQueue = array(['name' => $seq, 'idx' => intval($idx)]);
     $lastQueuedAt = time();
     if ($wantNow && !$requestPlaying) {
-        logEntry("PSA from ShowPilot: playing $seq now (FPP position $fppPos); '$currentlyPlaying' carries on after it");
+        logEntry("$what from ShowPilot: playing $seq now (FPP position $fppPos); '$currentlyPlaying' carries on after it");
         insertPlaylistImmediate($cfg['remotePlaylist'], $fppPos);
         sp_hold_paused_song($heldNext, $currentlyPlaying, $currentPlaylistNow);
     } else {
-        logEntry("PSA from ShowPilot: $seq plays after the current song (FPP position $fppPos)"
+        logEntry("$what from ShowPilot: $seq plays after the current song (FPP position $fppPos)"
             . ($wantNow ? ", because a request is playing" : ""));
         insertPlaylistAfterCurrent($cfg['remotePlaylist'], $fppPos);
     }

@@ -98,5 +98,61 @@
         "help": "The viewer page (template) to make live, as named in ShowPilot's Viewer Page list (capitals don't matter). The list is read from ShowPilot; you can also type a name. Needs ShowPilot v0.33.249 or newer."
       }
     ]
+  },
+  {
+    "name": "ShowPilot - Play Song Next",
+    "script": "play_song_next.php",
+    "args": [
+      {
+        "name": "song",
+        "type": "string",
+        "description": "Song",
+        "optional": false,
+        "contentListUrl": "plugin.php?_menu=content&plugin=showpilot-plugin&page=play_options.php&kind=songs&nopage=1",
+        "help": "The song to play, as named in ShowPilot (pick from the list or type it; capitals don't matter). It must be in your Remote Playlist. Needs ShowPilot v0.33.288-beta.9 or newer."
+      }
+    ]
+  },
+  {
+    "name": "ShowPilot - Play Song Now",
+    "script": "play_song_now.php",
+    "args": [
+      {
+        "name": "song",
+        "type": "string",
+        "description": "Song",
+        "optional": false,
+        "contentListUrl": "plugin.php?_menu=content&plugin=showpilot-plugin&page=play_options.php&kind=songs&nopage=1",
+        "help": "The song to play, as named in ShowPilot (pick from the list or type it; capitals don't matter). It must be in your Remote Playlist. Needs ShowPilot v0.33.288-beta.9 or newer."
+      }
+    ]
+  },
+  {
+    "name": "ShowPilot - Play Random From Category Next",
+    "script": "play_random_next.php",
+    "args": [
+      {
+        "name": "category",
+        "type": "string",
+        "description": "Category",
+        "optional": false,
+        "contentListUrl": "plugin.php?_menu=content&plugin=showpilot-plugin&page=play_options.php&kind=categories&nopage=1",
+        "help": "The ShowPilot category to pick a random song from (not the one playing, and not the last two played when there are enough). Needs ShowPilot v0.33.288-beta.9 or newer."
+      }
+    ]
+  },
+  {
+    "name": "ShowPilot - Play Random From Category Now",
+    "script": "play_random_now.php",
+    "args": [
+      {
+        "name": "category",
+        "type": "string",
+        "description": "Category",
+        "optional": false,
+        "contentListUrl": "plugin.php?_menu=content&plugin=showpilot-plugin&page=play_options.php&kind=categories&nopage=1",
+        "help": "The ShowPilot category to pick a random song from (not the one playing, and not the last two played when there are enough). Needs ShowPilot v0.33.288-beta.9 or newer."
+      }
+    ]
   }
 ]
