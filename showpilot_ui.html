@@ -307,6 +307,18 @@ function spInputAttrs($pluginName, $key, $expr) {
       </div>
     <?php spRowEnd(); ?>
 
+    <?php spRowStart('Send to Support', '',
+      'Sends ShowPilot support your message with the plugin, FPP and OS versions, the plugin settings and the plugin log. It is cleaned on this FPP first: the show token, the ShowPilot server address, this FPP\'s name, IP addresses and web addresses are taken out. Nothing is sent until you press Send.'); ?>
+      <textarea id="supportMessage" class="form-control mb-2" rows="3" maxlength="4000" placeholder="What's going wrong? What did you expect, and when did it start?"></textarea>
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <input type="email" id="supportEmail" class="form-control" style="max-width: 320px;" maxlength="254" placeholder="Your email, if you'd like a reply (optional)">
+        <button type="button" class="btn btn-outline-secondary" onclick="previewSupportReport();">See What Will Be Sent</button>
+        <button type="button" class="btn btn-primary" id="supportSendBtn" onclick="sendSupportReport();">Send</button>
+        <span id="supportStatus" class="small"></span>
+      </div>
+      <pre id="supportPreview" class="sp-log border rounded p-2 mt-2 mb-0 small bg-body-tertiary d-none"></pre>
+    <?php spRowEnd(); ?>
+
     <?php spRowStart('Plugin Log (tail)', '',
       'Latest lines from <code>plugin-' . htmlspecialchars($pluginDirName) . '.log</code> in FPP\'s logs folder.'); ?>
       <div class="d-flex flex-wrap gap-2">
@@ -1037,6 +1049,43 @@ function spInputAttrs($pluginName, $key, $expr) {
   // ============================================================
   // Connectivity test — routed through proxy, ad-blocker safe
   // ============================================================
+  // ---- Send to support (0.14.41) ----
+  async function previewSupportReport() {
+    const pre = document.getElementById('supportPreview');
+    pre.classList.remove('d-none');
+    pre.textContent = 'Building the report…';
+    try {
+      const r = await fetch(pluginPageUrl('support.php') + '&action=preview', { cache: 'no-store' });
+      pre.textContent = r.ok ? await r.text() : 'Could not build the report (HTTP ' + r.status + ').';
+    } catch (e) { pre.textContent = 'Could not build the report: ' + e.message; }
+  }
+  async function sendSupportReport() {
+    const status = document.getElementById('supportStatus');
+    const message = document.getElementById('supportMessage').value.trim();
+    const email = document.getElementById('supportEmail').value.trim();
+    if (!message) { status.className = 'small text-danger'; status.textContent = 'Please describe the problem first.'; return; }
+    const btn = document.getElementById('supportSendBtn');
+    btn.disabled = true;
+    status.className = 'small'; status.textContent = 'Sending…';
+    try {
+      const r = await fetch(pluginPageUrl('support.php') + '&action=send', {
+        method: 'POST', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ShowPilotPlugin' },
+        body: JSON.stringify({ message, email }),
+      });
+      let j = null; try { j = await r.json(); } catch (e) {}
+      if (r.ok && j && j.ok) {
+        status.className = 'small text-success';
+        status.textContent = 'Sent. Your reference is ' + j.ref + '. Mention it if you also open a GitHub issue.';
+        document.getElementById('supportMessage').value = '';
+      } else {
+        status.className = 'small text-danger';
+        status.textContent = (j && j.error) || ('Could not send the report (HTTP ' + r.status + ').');
+      }
+    } catch (e) { status.className = 'small text-danger'; status.textContent = 'Could not send the report: ' + e.message; }
+    btn.disabled = false;
+  }
+
   async function testConnectivity() {
     setStatus('connectivityStatus', 'Pinging…', 'muted');
     const start = performance.now();
