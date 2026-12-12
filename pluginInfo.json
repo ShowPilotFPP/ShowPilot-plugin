@@ -38,6 +38,12 @@
 				"what": "FPP's status every few seconds when ShowPilot asks for it: what's playing and next, FPP's version, host name and IP address, its sensors (such as CPU temperature), CPU, memory and disk use, the MultiSync systems it sees with each FPP remote's own status (what it's playing, CPU temperature and other sensors, CPU, memory and uptime, which the plugin asks each remote for on your show network), and its playlist and command preset names",
 				"why": "for ShowPilot's FPP Monitor page, which also lets you start a playlist, run a command preset, stop the show or restart FPPD from ShowPilot",
 				"alwaysOn": false
+			},
+			{
+				"to": "logs.showpilot.dev",
+				"what": "your message, your email if you give one, the plugin, FPP and OS versions, the board model, the plugin settings and the plugin log, with the show token, server address, host name, IP addresses and web addresses taken out first; only when you press Send on Diagnostics > Send to Support",
+				"why": "so ShowPilot support can help with the problem you describe",
+				"alwaysOn": false
 			}
 		],
 		"collects": [],
