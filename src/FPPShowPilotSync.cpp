@@ -65,7 +65,7 @@
  *     was lined up after it (FPP is about to drop it), and if the request had
  *     paused a schedule item, stop the stack instead of letting that item
  *     resume. (Player::GetPlaylistName() is the inserted playlist here, not
- *     the schedule's; GetLevelCount() tells the two apart.) FPP defers a
+ *     the schedule's; spIsNested() tells the two apart.) FPP defers a
  *     stop called from here until the transition has unwound, which is just
  *     after its hand-back; the paused item is
  *     re-opened and closed again within the same playlist tick. The player
@@ -163,6 +163,26 @@ static std::string ShowPilotPlaylistPath(const std::string &name) {
 #else
     return std::string("/home/fpp/media/playlists/") + name + ".json";
 #endif
+}
+
+// True when the player's current playlist was inserted into another one (a
+// request playing over a schedule playlist). FPP 10.3 added
+// Playlist::GetLevelCount(); this overload is picked at compile time when it
+// exists. On 10.0-10.2 the second one is used instead: GetCurrentStatus(),
+// public since 10.0, adds "breadcrumbs" only when the playlist has a parent.
+// It takes the playlist's recursive mutex, so calling it from query_next on
+// the playlist thread is safe.
+template <typename P>
+static auto spIsNested(P &pl, int) -> decltype(pl.GetLevelCount(), bool())
+{
+    return pl.GetLevelCount() > 1;
+}
+template <typename P>
+static bool spIsNested(P &pl, long)
+{
+    Json::Value st;
+    pl.GetCurrentStatus(st);
+    return st.isMember("breadcrumbs") && st["breadcrumbs"].isArray() && st["breadcrumbs"].size() > 0;
 }
 
 class ShowPilotPlugin : public FPPPlugin, public MultiSyncPlugin
@@ -478,7 +498,7 @@ private:
         if (name.empty()) return false;
         std::shared_ptr<Playlist> cur = Player::INSTANCE.PlaylistSnapshot();
         if (!cur || cur->GetPlaylistName() != name) return false;
-        bool nested = cur->GetLevelCount() > 1;
+        bool nested = spIsNested(*cur, 0);
 
         if (nested) {
             // An inserted playlist finished an item. While FPP is stopping
