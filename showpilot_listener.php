@@ -205,9 +205,11 @@ function ofReportNext($sequenceName, $exact = false, $startsInMs = null, $return
 // Heartbeat
 function ofHeartbeat() {
     global $PLUGIN_VERSION;
-    $resp = ofHttp('POST', '/api/plugin/heartbeat', array(
-        'pluginVersion' => $PLUGIN_VERSION,
-    ));
+    $hb = array('pluginVersion' => $PLUGIN_VERSION);
+    // What this FPP can do beyond the plugin API (0.14.42): 'announce' =
+    // live announcements mixed over the show (scripts/announce.php).
+    if (sp_announce_supported()) $hb['features'] = array('announce');
+    $resp = ofHttp('POST', '/api/plugin/heartbeat', $hb);
     if ($resp !== null) {
         sp_update_notice($resp);
         // Show buttons (ShowPilot v0.33.278-master.12+): older servers don't
@@ -215,8 +217,113 @@ function ofHeartbeat() {
         sp_show_buttons_set(isset($resp->showButtons) && $resp->showButtons === true);
         // FPP Monitor (ShowPilot v0.33.278-master.13+): older servers don't ask.
         sp_fpp_monitor_set(isset($resp->fppMonitor) && $resp->fppMonitor === true);
+        // Live announcements (ShowPilot v0.33.288-beta.13+): only asked for
+        // when this FPP said it can do them.
+        sp_announce_set(isset($resp->announce) && $resp->announce === true);
     }
     return $resp;
+}
+
+// ============================================================
+// Live announcements (v0.14.42+)
+// ============================================================
+// ShowPilot's Speak live: the show speakers say something over whatever is
+// playing, with the song dipped underneath. While the heartbeat answer says
+// announce: true, every loop tick asks GET /api/plugin/announcements →
+//   { announcements: [ {id, durationMs, interrupt, duck, fadeDownMs, fadeUpMs, audio} ], stopSeq }
+// Each one becomes a job file in plugindata/<repo>/announce/queue and
+// scripts/announce.php (started in the background, one at a time) plays it
+// with FPP's own stream-slot commands, so this loop is never held up. A
+// changed stopSeq (Stop in ShowPilot, or a newer announcement that cuts in)
+// writes announce/stop, which the worker checks.
+//
+// Only offered on FPP 10.4+ where "Media Slot Status" answers: from 10.4 a
+// slot's volume multiplies with the song's own Normalize gain, so the dip
+// and the return never change a song's level, and only slot 1 drives the
+// show clock, so the lights are untouched.
+$announceWanted = false;
+$announceStopSeq = null;
+
+function sp_announce_supported() {
+    static $cache = array('at' => 0, 'ok' => false);
+    if (time() - $cache['at'] < 600) return $cache['ok'];
+    $first = $cache['at'] === 0;
+    $cache['at'] = time();
+    $major = function_exists('getFPPMajorVersion') ? (int)getFPPMajorVersion() : 0;
+    $minor = function_exists('getFPPMinorVersion') ? (int)getFPPMinorVersion() : 0;
+    $ok = $major > 10 || ($major === 10 && $minor >= 4);
+    if ($ok) {
+        $ctx = stream_context_create(array('http' => array('timeout' => 3, 'ignore_errors' => true)));
+        $r = @file_get_contents('http://127.0.0.1/api/command/Media%20Slot%20Status', false, $ctx);
+        $j = $r === false ? null : json_decode($r, true);
+        $ok = is_array($j) && count($j) > 0;
+    }
+    if ($first || $ok !== $cache['ok']) {
+        logEntry($ok ? "[announce] this FPP can play live announcements" : "[announce] live announcements need FPP 10.4 or newer with its media stream slots");
+    }
+    $cache['ok'] = $ok;
+    return $ok;
+}
+
+function sp_announce_set($on) {
+    global $announceWanted;
+    if ($on === $announceWanted) return;
+    $announceWanted = $on;
+    logEntry($on ? "[announce] live announcements are on; checking for them" : "[announce] live announcements are off");
+}
+
+function sp_announce_dir() {
+    $d = sp_data_dir() . '/announce';
+    if (!is_dir($d)) { @mkdir($d, 0700); sp_fix_owner($d); }
+    if (!is_dir($d . '/queue')) { @mkdir($d . '/queue', 0700); sp_fix_owner($d . '/queue'); }
+    return $d;
+}
+
+function sp_announce_stop($why) {
+    $d = sp_announce_dir();
+    sp_write_private_file($d . '/stop', sprintf('%.6f', microtime(true)));
+    foreach (glob($d . '/queue/*.json') ?: array() as $f) @unlink($f);
+    logEntry("[announce] $why");
+}
+
+function sp_announce_tick() {
+    global $announceWanted, $announceStopSeq;
+    if (!$announceWanted) return;
+    $resp = ofHttp('GET', '/api/plugin/announcements');
+    if ($resp === null) return;
+    if (isset($resp->announce) && $resp->announce === false) sp_announce_set(false);
+    if (isset($resp->stopSeq) && is_int($resp->stopSeq)) {
+        if ($announceStopSeq !== null && $resp->stopSeq !== $announceStopSeq) sp_announce_stop('stopped from ShowPilot');
+        $announceStopSeq = $resp->stopSeq;
+    }
+    $d = sp_announce_dir();
+    $list = (isset($resp->announcements) && is_array($resp->announcements)) ? $resp->announcements : array();
+    foreach ($list as $a) {
+        $id = (isset($a->id) && is_string($a->id)) ? $a->id : '';
+        if (!preg_match('/^[a-f0-9]{16}$/', $id)) continue;
+        if (!empty($a->interrupt)) sp_announce_stop('a newer announcement cuts in');
+        $now = microtime(true);
+        $job = array(
+            'id' => $id, 'queuedAt' => $now,
+            'durationMs' => max(0, min(300000, intval($a->durationMs ?? 0))),
+            'duck' => max(0, min(100, intval($a->duck ?? 25))),
+            'fadeDownMs' => max(0, min(3000, intval($a->fadeDownMs ?? 500))),
+            'fadeUpMs' => max(0, min(5000, intval($a->fadeUpMs ?? 1000))),
+        );
+        sp_write_private_file($d . '/queue/' . sprintf('%.6f', $now) . '-' . $id . '.json', json_encode($job));
+    }
+    // Start the worker when jobs wait and none is running (it holds the lock).
+    // Checked every tick, so a job queued just as a worker was finishing
+    // isn't left behind.
+    if (!glob($d . '/queue/*.json')) return;
+    $lock = @fopen($d . '/announce.lock', 'c');
+    if ($lock === false) return;
+    $free = flock($lock, LOCK_EX | LOCK_NB);
+    if ($free) flock($lock, LOCK_UN);
+    fclose($lock);
+    if (!$free) return;
+    @shell_exec('/usr/bin/setsid /usr/bin/php ' . escapeshellarg(__DIR__ . '/scripts/announce.php')
+        . ' </dev/null >>' . escapeshellarg(sp_log_file()) . ' 2>&1 9<&- &');
 }
 
 // ============================================================
@@ -1824,6 +1931,8 @@ while (true) {
 
     // Show buttons: run any presses waiting on ShowPilot (only while on).
     sp_show_buttons_tick();
+    // Live announcements: queue any waiting on ShowPilot (only while on).
+    sp_announce_tick();
     // FPP Monitor: send a status snapshot when it's due (only when asked).
     sp_fpp_monitor_tick();
 
