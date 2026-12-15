@@ -171,11 +171,21 @@ function ofReportPlaying($sequenceName, $secondsPlayed = null) {
 // server is unreachable, we just skip it and try again next tick —
 // no retry, no backoff, no logging spam. The next 500ms tick has
 // fresher data anyway.
-function ofReportPosition($sequenceName, $secondsPlayed) {
-    return ofHttp('POST', '/api/plugin/position', array(
+//
+// $readAtMs (0.14.43+): this Pi's clock (epoch ms) when FPP's status was read.
+// With rttMs (the last round trip), ShowPilot works out when the position was
+// read in its own clock, so a slow or uneven trip over the internet (a hosted
+// show) doesn't leave phones following a stale position. Older servers
+// ignore both fields.
+function ofReportPosition($sequenceName, $secondsPlayed, $readAtMs = null) {
+    global $spLastRttMs;
+    $body = array(
         'sequence' => $sequenceName,
         'position' => $secondsPlayed,
-    ));
+    );
+    if ($readAtMs !== null) $body['at'] = (int)round($readAtMs);
+    if ($spLastRttMs !== null) $body['rttMs'] = $spLastRttMs;
+    return ofHttp('POST', '/api/plugin/position', $body);
 }
 
 // Tell ShowPilot what's scheduled next. $exact = true means the value comes
@@ -1937,7 +1947,10 @@ while (true) {
     sp_fpp_monitor_tick();
 
     // Poll FPP
+    $statusT0 = microtime(true);
     $fppStatus = getFppStatus();
+    // When the status was read (midpoint of the request), for position reports.
+    $statusReadAtMs = ($statusT0 + microtime(true)) * 500;
     if ($fppStatus === null) {
         logEntry_verbose("FPP status unavailable");
         sleep(5);
@@ -2066,7 +2079,7 @@ while (true) {
     // what we had before this feature.
     if ($currentlyPlaying !== '' && isset($fppStatus->milliseconds_elapsed)) {
         $livePos = floatval($fppStatus->milliseconds_elapsed) / 1000.0;
-        $posResp = ofReportPosition($currentlyPlaying, $livePos);
+        $posResp = ofReportPosition($currentlyPlaying, $livePos, $statusReadAtMs);
         if (is_object($posResp) && isset($posResp->psaNow) && is_object($posResp->psaNow)) {
             sp_psa_now($posResp->psaNow, $fppStatus, $cfg, $requestNow, $pendingQueue, $currentlyPlaying,
                        $currentPlaylistNow, $heldNext, $lastPsaNowId, $lastQueuedAt);
