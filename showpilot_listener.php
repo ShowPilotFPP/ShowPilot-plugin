@@ -352,11 +352,14 @@ function sp_announce_tick() {
 // loop tick (about twice a second, also while FPP is idle) asks ShowPilot
 // for waiting presses: GET /api/plugin/show-buttons →
 //   { presses: [ {id, command, args: [..]} ], showButtons: true|false }
-// Only the three commands below are ever run, whatever the server sends, and
+// Only the commands below are ever run, whatever the server sends, and
 // each runs through FPP's own POST /api/command (JSON, so names with spaces
-// or slashes need no URL encoding).
+// or slashes need no URL encoding). Custom Triggers use the same queue.
+// FSEQ Effect Start (0.14.46+): a sequence (.fseq) played as an effect,
+// args [sequence, loop, background]; ShowPilot v0.33.288-beta.20+ sends it
+// for an effect named *.fseq.
 $showButtonsWanted = false;
-$SP_SHOW_BUTTON_COMMANDS = array('Effect Start', 'Trigger Command Preset', 'Run Script');
+$SP_SHOW_BUTTON_COMMANDS = array('Effect Start', 'FSEQ Effect Start', 'Trigger Command Preset', 'Run Script');
 
 function sp_show_buttons_set($on) {
     global $showButtonsWanted;
