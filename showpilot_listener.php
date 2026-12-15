@@ -149,11 +149,17 @@ function ofGetState($peek = false) {
 }
 
 // Tell ShowPilot what's currently playing
-function ofReportPlaying($sequenceName, $secondsPlayed = null) {
+// $readAtMs (0.14.45): this Pi's clock when the status was read, as for
+// positions, so ShowPilot (0.33.288-beta.19+) sets the song's start from the
+// read time, not the arrival. A float: an epoch in ms overflows a 32-bit int.
+function ofReportPlaying($sequenceName, $secondsPlayed = null, $readAtMs = null) {
+    global $spLastRttMs;
     $payload = array('sequence' => $sequenceName);
     if ($secondsPlayed !== null) {
         $payload['seconds_played'] = $secondsPlayed;
     }
+    if ($readAtMs !== null) $payload['at'] = round($readAtMs);
+    if ($spLastRttMs !== null) $payload['rttMs'] = $spLastRttMs;
     return ofHttp('POST', '/api/plugin/playing', $payload);
 }
 
@@ -2004,10 +2010,12 @@ while (true) {
         // Pull current playback position from FPP status — used by the server to
         // compute correct started_at when a sequence is resumed mid-track (e.g.
         // after a request interrupt). FPP exposes seconds_played as a float.
-        $secondsPlayed = isset($fppStatus->seconds_played)
-            ? floatval($fppStatus->seconds_played)
-            : null;
-        ofReportPlaying($currentlyPlaying, $secondsPlayed);
+        // 0.14.45: FPP's millisecond clock when it has one; seconds_played
+        // is whole seconds, up to a second off.
+        $secondsPlayed = isset($fppStatus->milliseconds_elapsed)
+            ? floatval($fppStatus->milliseconds_elapsed) / 1000.0
+            : (isset($fppStatus->seconds_played) ? floatval($fppStatus->seconds_played) : null);
+        ofReportPlaying($currentlyPlaying, $secondsPlayed, $statusReadAtMs);
         $lastPlayingReported = $currentlyPlaying;
 
         // When a sequence starts playing, update our pending queue.
