@@ -183,7 +183,9 @@ function ofReportPosition($sequenceName, $secondsPlayed, $readAtMs = null) {
         'sequence' => $sequenceName,
         'position' => $secondsPlayed,
     );
-    if ($readAtMs !== null) $body['at'] = (int)round($readAtMs);
+    // A float, not (int): on 32-bit PHP (Raspbian on a Pi) an epoch in ms
+    // (~1.8e12) overflows an int and the server rightly ignores it (0.14.44).
+    if ($readAtMs !== null) $body['at'] = round($readAtMs);
     if ($spLastRttMs !== null) $body['rttMs'] = $spLastRttMs;
     return ofHttp('POST', '/api/plugin/position', $body);
 }
