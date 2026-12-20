@@ -349,6 +349,37 @@ function sp_set_viewer_page($name) {
     return $ok;
 }
 
+// Show display layout by command (plugin 0.14.47+, ShowPilot v0.33.290-beta.25+).
+function sp_set_display_layout($name) {
+    $name = trim((string)$name);
+    $what = "Set show display layout '$name'";
+    if (!sp_command_allowed($what)) return false;
+    if ($name === '') {
+        sp_log("Set show display layout: no layout name given — pick one in the command's Show display layout field", 'command');
+        return false;
+    }
+    $r = sp_http(sp_server_url(), sp_get_show_token(), 'POST', '/api/plugin/display-layout',
+        json_encode(array('name' => $name)));
+    if ($r === null) {
+        sp_log("$what not sent — ShowPilot Server URL or Show Token not configured", 'command');
+        return false;
+    }
+    $ok = $r['status'] >= 200 && $r['status'] < 300;
+    if ($ok) {
+        sp_log("$what: OK", 'command');
+    } elseif ($r['status'] === 404) {
+        $data = json_decode((string)$r['body'], true);
+        if (is_array($data) && isset($data['layouts']) && is_array($data['layouts'])) {
+            sp_log("$what: no such layout on the ShowPilot server (layouts: " . implode(', ', $data['layouts']) . ')', 'command');
+        } else {
+            sp_log("$what: failed (HTTP 404) — the ShowPilot server may be older than v0.33.290-beta.25", 'command');
+        }
+    } else {
+        sp_log("$what: failed (HTTP " . $r['status'] . ')', 'command');
+    }
+    return $ok;
+}
+
 function sp_set_category_enabled($name, $enabled) {
     $name = trim((string)$name);
     $what = ($enabled ? 'Enable' : 'Disable') . " category '$name'";
