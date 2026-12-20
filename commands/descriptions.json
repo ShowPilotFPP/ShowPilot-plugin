@@ -100,6 +100,20 @@
     ]
   },
   {
+    "name": "ShowPilot - Set Show Display Layout",
+    "script": "set_display_layout.php",
+    "args": [
+      {
+        "name": "layout",
+        "type": "string",
+        "description": "Show display layout",
+        "optional": false,
+        "contentListUrl": "plugin.php?_menu=content&plugin=showpilot-plugin&page=display_layouts.php&nopage=1",
+        "help": "What the show display (ShowPilot's TV screen page) shows: one of your own layouts by name, or Built-in panels. The list is read from ShowPilot; you can also type a name (capitals don't matter). Screens change within a couple of seconds. Needs ShowPilot v0.33.290-beta.25 or newer."
+      }
+    ]
+  },
+  {
     "name": "ShowPilot - Play Song Next",
     "script": "play_song_next.php",
     "args": [
