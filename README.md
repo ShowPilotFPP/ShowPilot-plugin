@@ -37,7 +37,12 @@ into the plugin URL box, and click **Get Plugin Info**, then **Install**. FPP cl
 plugin and runs its install script. FPP 10 loads the plugin right away; if FPP still shows a
 restart prompt, restarting is harmless.
 
-Then open **Content Setup → ShowPilot** and fill in:
+Then open **Content Setup → ShowPilot**, press **Find ShowPilot** and **Connect**, and approve it on
+ShowPilot's admin page, which shows the same 4-digit number. Pick your playlist and press **Send songs
+to ShowPilot**. That's it. If FPP can't find ShowPilot, use a setup code from ShowPilot's Plugin page.
+(Needs ShowPilot v0.33.291-beta.1 or newer.)
+
+To do it by hand instead, open **Enter the address and show token yourself** and fill in:
 
 - **ShowPilot Server URL**: `http://your-showpilot-server:3100` (no trailing slash; use `https://` for a server outside your home network)
 - **Show Token**: copy from your ShowPilot admin page → "Show Token (for ShowPilot Plugin)" section

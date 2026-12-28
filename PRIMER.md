@@ -141,6 +141,12 @@ The tarball must include `.release.json` at the root:
 
 ---
 
+## Connecting without copying the token (`showpilot_pair.php`, needs ShowPilot v0.33.291-beta.1+)
+
+The plugin page's server side for pairing. `find` connects to port 3100 on every address of this FPP's own networks at once (at most a /24 per network, about a second) and keeps the ones that answer `/api/pair/hello` as ShowPilot. `request` asks one to connect and returns a 4-digit number the owner compares with ShowPilot's admin page; `poll` collects the token once approved. `code` uses a one-time setup code instead, which also works for a ShowPilot outside the local network. The token and the request's secret stay in `plugindata/` and are never sent to the browser. No multicast discovery: it doesn't reach a ShowPilot inside Docker.
+
+---
+
 ## Security & privacy conventions (v0.14.0+)
 
 These follow FPP's [plugin guidelines](https://github.com/FalconChristmas/fpp-plugin-Template/blob/master/PLUGIN_GUIDELINES.md) (§1 logging, §2 lifecycle, §14 privacy). Keep them when changing code:
@@ -314,6 +320,7 @@ Same as the other ShowPilot repos:
 | 0.14.45 | **Precise position and read time at each song change** (sync fix): `ofReportPlaying` sent FPP's whole-second `seconds_played` (up to 1 s off) and no read time, so ShowPilot set the song's start up to a second late (worse over the internet). It now sends `milliseconds_elapsed / 1000` when FPP has it, plus `at` (read time, a float) and `rttMs`, as positions do. ShowPilot 0.33.288-beta.19+ anchors the start on the read time; older servers just get a more precise `seconds_played`. Checked: `php -l`; against beta.19 a song change with the read time lands within the clock estimate. |
 | 0.14.46 | **Show buttons and Custom Triggers can play a sequence (.fseq) as an effect** (ShowPilot #117, asked for by kevinsaucier). `FSEQ Effect Start` joins the allow-list `$SP_SHOW_BUTTON_COMMANDS` (now Effect Start, FSEQ Effect Start, Trigger Command Preset, Run Script). ShowPilot v0.33.288-beta.20+ sends it, args `[sequence, loop false, background false]`, for an effect named `*.fseq`; older plugins log it as not allowed and skip it. Nothing else changed. | `php -l` on `showpilot_listener.php` and `version.php`. |
 | 0.14.47 | **"Set Show Display Layout" FPP command** (asked by the maintainer, so a playlist or schedule can change the TV screen page). `commands/descriptions.json` adds "ShowPilot - Set Show Display Layout" with one string arg `layout` whose `contentListUrl` is `display_layouts.php` (same pattern as Set Viewer Page: a typed name still works). New `display_layouts.php` returns a JSON array of names from ShowPilot's `GET /api/plugin/display-layouts` (`["Built-in panels"]` when ShowPilot can't be reached; 5 s timeout; the token stays on FPP). `commands/set_display_layout.php` (mode 755) → `sp_set_display_layout()` in `showpilot_common.php` → `POST /api/plugin/display-layout {name}` (ShowPilot v0.33.290-beta.25+; "Built-in panels" switches back to the panels; names matched ignoring capitals). Logged under `[command]` like Set Viewer Page (OK, missing name, no server/token, unknown layout with the server's list, older server). README command table updated. | `descriptions.json` parsed; PHP read carefully; the ShowPilot side is covered by its scenario tests. |
+| 0.14.48 | **Connect without copying a token** (feature request from the maintainer). Server tab: Find ShowPilot, a matching 4-digit number approved in ShowPilot, or a one-time setup code; then playlist and Send songs right there. The address and token fields moved under "Enter the address and show token yourself" and work as before. New `showpilot_pair.php`; `pluginInfo.json` privacy lists the network search. Older ShowPilots: says to update or paste the token. Checked end to end in a browser against a real ShowPilot with a stand-in for FPP; not yet on a real FPP. |
 
 ---
 

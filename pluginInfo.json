@@ -22,6 +22,12 @@
 		"summary": "Links FPP to your own ShowPilot server so visitors can vote for and request songs. Sends what is playing and, when you sync, your song list and audio to that server.",
 		"sends": [
 			{
+				"to": "devices on your local network",
+				"what": "one connection to port 3100 on each address of this FPP's own network, to see which one is ShowPilot, only when you press Find ShowPilot; the ShowPilot you pick then gets this FPP's host name and plugin version",
+				"why": "so you can connect without typing an address or copying a token",
+				"alwaysOn": false
+			},
+			{
 				"to": "your ShowPilot server",
 				"what": "the song playing, its position, the plugin version and your request playlist's songs",
 				"why": "so the viewer page can display the show and queue votes and requests",

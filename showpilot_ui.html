@@ -108,7 +108,35 @@ function spInputAttrs($pluginName, $key, $expr) {
       </div>
     <?php spRowEnd(); ?>
 
-    <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <?php
+    $connMode = val($pluginSettings, 'connectionMode') === 'hosted' ? 'hosted' : 'self';
+    $spUrl = sp_server_url($pluginSettings);
+    $spSetUp = $spUrl !== '' && $hasShowToken;
+    ?>
+    <!-- Connect without copying anything (0.14.48, showpilot_pair.php). Filled in by pairDraw(). -->
+    <section id="pairBox" class="border rounded-3 p-4 my-3" aria-live="polite"
+      data-url="<?php echo htmlspecialchars($spSetUp ? $spUrl : ''); ?>"></section>
+
+    <section id="pairSongs" class="border rounded-3 p-4 my-3 d-none">
+      <h3 class="h5 mb-1">Which songs can visitors pick from?</h3>
+      <p class="text-body-secondary">Choose the FPP playlist that holds them. ShowPilot gets the song list and the music.</p>
+      <div class="d-flex flex-wrap align-items-end gap-2">
+        <div class="flex-grow-1">
+          <label class="form-label fw-semibold" for="pairPlaylist">Playlist</label>
+          <select class="form-select" id="pairPlaylist" onchange="pairPickPlaylist(this.value);"></select>
+        </div>
+        <button type="button" class="btn btn-primary" id="pairSend" onclick="pairSendSongs();">Send songs to ShowPilot</button>
+      </div>
+      <div class="form-check d-flex align-items-center gap-2 ps-0 mt-3 mb-0">
+        <input class="form-check-input float-none flex-shrink-0 m-0" type="checkbox" id="pairAuto" onchange="pairSetAuto(this.checked);">
+        <label class="form-check-label mb-0" for="pairAuto">Keep them up to date when I change the playlist</label>
+      </div>
+      <div id="pairSyncStatus" class="small mt-2" role="status"></div>
+    </section>
+
+    <details class="my-3"<?php echo $connMode === 'hosted' ? ' open' : ''; ?>>
+    <summary class="py-2">Enter the address and show token yourself</summary>
+    <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
       <div>Changes to <em>ShowPilot Server URL</em> or <em>Show Token</em> take effect after the listener restarts.</div>
       <div class="d-flex align-items-center gap-2">
         <button type="button" class="btn btn-primary btn-sm" onclick="restartListener();">Restart Listener</button>
@@ -116,7 +144,6 @@ function spInputAttrs($pluginName, $key, $expr) {
       </div>
     </div>
 
-    <?php $connMode = val($pluginSettings, 'connectionMode') === 'hosted' ? 'hosted' : 'self'; ?>
     <?php spRowStart('Connection', 'connectionMode',
       'Where your ShowPilot runs. <strong>Self-hosted</strong> (most shows): your own ShowPilot server, which connects
        to this FPP for live song position. <strong>Hosted</strong>: a ShowPilot run for you somewhere else, which can\'t
@@ -148,6 +175,7 @@ function spInputAttrs($pluginName, $key, $expr) {
         <?php echo $hasShowToken ? 'A token is saved. Paste a new one to replace it.' : ''; ?>
       </div>
     <?php spRowEnd(); ?>
+    </details>
   </div>
 
   <!-- ========== Playlist ========== -->
@@ -367,6 +395,7 @@ function spInputAttrs($pluginName, $key, $expr) {
 
 <style>
   /* Layout only — colors come from FPP's Bootstrap theme. */
+  #showpilotPlugin .sp-pair-number { letter-spacing: 0.08em; font-variant-numeric: tabular-nums; }
   #showpilotPlugin .sp-narrow { max-width: 10rem; }
   /* FPP's theme sizes switches like its checkboxes; widen the track so the knob has room to slide. */
   #showpilotPlugin .sp-switch { width: 3.25em; cursor: pointer; }
@@ -1349,4 +1378,155 @@ function spInputAttrs($pluginName, $key, $expr) {
       setStatus('rawConfigStatus', 'Save failed: ' + err.message, 'error');
     }
   }
+
+  // ============================================================
+  // Connect to ShowPilot (0.14.48): find it, or use a setup code
+  // ============================================================
+  // showpilot_pair.php does the talking. The show token never comes here.
+  // Names come from the network, so everything is added as text.
+  let pairTimer = null, pairRun = 0;
+
+  function pairEl(tag, cls, text, more) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    Object.assign(e, more || {});
+    return e;
+  }
+  function pairButton(text, main, onclick) {
+    return pairEl('button', 'btn ' + (main ? 'btn-primary' : 'btn-outline-secondary'), text, { type: 'button', onclick: onclick });
+  }
+  function pairShow(...kids) { document.getElementById('pairBox').replaceChildren(...kids); }
+  async function pairCall(action, body) {
+    try {
+      const res = await fetch(pluginPageUrl('showpilot_pair.php') + '&action=' + action, {
+        method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
+      });
+      const data = await res.json();
+      return res.ok ? data : { error: data.error || 'That didn\'t work. Try again.' };
+    } catch (err) { return { error: 'FPP didn\'t answer. Try again.' }; }
+  }
+
+  function pairConnected(url, justNow) {
+    const row = pairEl('div', 'd-flex flex-wrap align-items-center justify-content-between gap-3');
+    const text = pairEl('div');
+    text.append(pairEl('div', 'fw-semibold ' + (justNow ? 'text-success' : ''), justNow ? '✓ Connected to ShowPilot' : 'Set up with ShowPilot'), pairEl('div', 'small text-body-secondary', url));
+    row.append(text, pairButton('Change', false, function () { pairStart(url); }));
+    pairShow(row);
+  }
+
+  // The first screen: a list of what was found, and the setup code.
+  function pairStart(was, message) {
+    clearTimeout(pairTimer);
+    const run = ++pairRun;
+    const list = pairEl('div', 'my-3'), status = pairEl('span', 'small text-body-secondary'), row = pairEl('div', 'd-flex flex-wrap align-items-center gap-2');
+    const find = pairButton('Find ShowPilot', true, look);
+    async function look() {
+      find.disabled = true; list.replaceChildren(); status.textContent = 'Looking on your network…';
+      const r = await pairCall('find');
+      if (run !== pairRun) return;
+      find.disabled = false; find.textContent = 'Look again'; find.className = 'btn btn-outline-secondary';
+      if (r.error) { status.textContent = r.error; return; }
+      status.textContent = r.found.length ? 'Found ' + r.found.length + ' ShowPilot' + (r.found.length > 1 ? 's' : '')
+        : 'No ShowPilot found. Finding it needs ShowPilot v0.33.291-beta.1 or newer, running on the same network. With an older one, enter the address and show token yourself below.';
+      r.found.forEach(function (f) {
+        const item = pairEl('div', 'd-flex flex-wrap align-items-center justify-content-between gap-2 border rounded p-3 mb-2'), text = pairEl('div');
+        text.append(pairEl('div', 'fw-semibold', f.name || 'ShowPilot'), pairEl('div', 'small text-body-secondary', f.url.replace(/^https?:\/\//, '') + ' · ShowPilot ' + f.version));
+        item.append(text, pairButton('Connect', true, function () { pairAsk(f, was); }));
+        list.append(item);
+      });
+    }
+    row.append(find);
+    if (was) row.append(pairButton('Cancel', false, function () { pairRun++; pairConnected(was); }));
+    row.append(status);
+
+    const code = pairEl('div', 'border-top mt-4 pt-3'), fields = pairEl('div', 'd-flex flex-wrap align-items-end gap-2'), codeStatus = pairEl('div', 'small text-danger mt-2');
+    const field = function (id, label, hint, cls) {
+      const box = pairEl('div', cls), input = pairEl('input', 'form-control', '', { id: id, type: 'text', placeholder: hint, autocomplete: 'off' });
+      box.append(pairEl('label', 'form-label fw-semibold', label, { htmlFor: id }), input);
+      fields.append(box);
+      return input;
+    };
+    code.append(pairEl('div', 'fw-semibold', 'Not listed? Use a setup code'),
+      pairEl('p', 'small text-body-secondary', 'In ShowPilot, open FPP plugin and press Make a setup code. This also works when ShowPilot runs somewhere else.'));
+    const addr = field('pairAddr', 'ShowPilot address', 'http://192.168.1.50:3100', 'flex-grow-1'), typed = field('pairCode', 'Setup code', 'ABCD-2345', '');
+    const useCode = pairButton('Connect', false, async function () {
+      useCode.disabled = true; codeStatus.textContent = '';
+      const r = await pairCall('code', { url: addr.value, code: typed.value });
+      useCode.disabled = false;
+      if (r.error) codeStatus.textContent = r.error; else pairDone(r.url);
+    });
+    fields.append(useCode); code.append(fields, codeStatus);
+
+    pairShow(pairEl('h3', 'h5 mb-1', 'Connect to ShowPilot'), pairEl('p', 'text-body-secondary mb-3', 'FPP looks for ShowPilot on your network. Nothing to copy or type.'),
+      message ? pairEl('div', 'alert alert-warning py-2', message) : '', row, list, code);
+  }
+
+  // Asked: show the number until the owner answers on ShowPilot's side.
+  async function pairAsk(f, was) {
+    const run = ++pairRun;
+    const r = await pairCall('request', { url: f.url });
+    if (run !== pairRun) return;
+    if (r.error) return pairStart(was, r.error);
+    const box = pairEl('div', 'text-center py-3'), note = pairEl('p', 'small text-body-secondary', 'Waiting for ' + (f.name || 'ShowPilot') + '. This page carries on by itself.');
+    box.append(pairEl('h3', 'h5', 'Now say yes in ShowPilot'), pairEl('div', 'display-3 fw-bold sp-pair-number', r.number),
+      pairEl('p', '', 'ShowPilot\'s admin page shows this same number. Check that they match, then press Approve there.'), note,
+      pairButton('Cancel', false, function () { pairStart(was); }));
+    pairShow(box);
+    const again = async function () {
+      const p = await pairCall('poll');
+      if (run !== pairRun) return;
+      if (p.state === 'connected') return pairDone(p.url);
+      if (p.state === 'denied') return pairStart(was, 'ShowPilot said no to that request.');
+      if (p.state === 'gone') return pairStart(was, 'That request ran out. Try again.');
+      if (p.error || p.note) note.textContent = p.error || p.note;
+      pairTimer = setTimeout(again, 2000);
+    };
+    pairTimer = setTimeout(again, 2000);
+  }
+
+  async function pairDone(url) {
+    pairRun++; clearTimeout(pairTimer);
+    pairConnected(url, true);
+    // The fields under "yourself" match what was just saved.
+    document.getElementById('serverUrl').value = url;
+    document.getElementById('connectionMode').value = 'self';
+    document.getElementById('showToken').value = TOKEN_MASK;
+    pairOfferSongs();
+    await restartListener();
+  }
+
+  // The same settings as the Playlist tab, offered right after connecting.
+  function pairOfferSongs() {
+    const real = document.getElementById('remotePlaylist'), mine = document.getElementById('pairPlaylist');
+    mine.replaceChildren(...Array.from(real.options).map(function (o) { return new Option(o.textContent, o.value); }));
+    mine.value = real.value;
+    document.getElementById('pairAuto').checked = document.getElementById('autoSync').checked;
+    document.getElementById('pairSongs').classList.remove('d-none');
+  }
+  function pairPickPlaylist(value) {
+    const real = document.getElementById('remotePlaylist');
+    real.value = value;
+    return SetPluginSetting(SP_PLUGIN, 'remotePlaylist', encodeURIComponent(value));
+  }
+  function pairSetAuto(on) {
+    document.getElementById('autoSync').checked = on;
+    SetPluginSetting(SP_PLUGIN, 'autoSync', on ? 'true' : 'false');
+  }
+  async function pairSendSongs() {
+    const button = document.getElementById('pairSend'), from = document.getElementById('syncStatus'), to = document.getElementById('pairSyncStatus');
+    const copy = function () { to.textContent = from.textContent; to.className = from.className + ' mt-2'; };
+    const watch = new MutationObserver(copy);
+    watch.observe(from, { childList: true, characterData: true, subtree: true, attributes: true });
+    button.disabled = true;
+    try { await syncPlaylist(); } finally { button.disabled = false; watch.disconnect(); copy(); }
+  }
+
+  (function () {
+    const url = document.getElementById('pairBox').dataset.url;
+    if (url) {
+      pairConnected(url);
+      if (!document.getElementById('remotePlaylist').value) pairOfferSongs();
+    } else pairStart('');
+  })();
 </script>
