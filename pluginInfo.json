@@ -35,6 +35,12 @@
 			},
 			{
 				"to": "your ShowPilot server",
+				"what": "your xLights layout, its 3D house and the sequence files of songs you add to ShowPilot's Virtual Show, including parts that are on this show's other FPPs. Only when that server isn't on your network and so can't copy them itself",
+				"why": "so the Virtual Show works with a ShowPilot that runs somewhere else, such as a rented server",
+				"alwaysOn": false
+			},
+			{
+				"to": "your ShowPilot server",
 				"what": "audio from the songs in your request playlist, only when you click Sync Now",
 				"why": "so ShowPilot can play the show's audio on visitors' mobile devices",
 				"alwaysOn": false

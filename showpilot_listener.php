@@ -265,7 +265,11 @@ function ofHeartbeat() {
     $hb = array('pluginVersion' => $PLUGIN_VERSION);
     // What this FPP can do beyond the plugin API (0.14.42): 'announce' =
     // live announcements mixed over the show (scripts/announce.php).
-    if (sp_announce_supported()) $hb['features'] = array('announce');
+    if (sp_announce_supported()) $hb['features'][] = 'announce';
+    // 'files' (0.14.51, ShowPilot v0.33.291-beta.10+) = the audio daemon can
+    // connect out to a ShowPilot that can't reach this FPP, for the live
+    // position and for the Virtual Show's files. ShowPilot asks for it below.
+    if (sp_link_supported()) $hb['features'][] = 'files';
     // Where this FPP is on the home network (0.14.49, ShowPilot
     // v0.33.291-beta.5+), for a Server URL that goes through a tunnel or
     // proxy: ShowPilot then only sees the proxy's address. Older servers
@@ -288,8 +292,32 @@ function ofHeartbeat() {
         // Live announcements (ShowPilot v0.33.288-beta.13+): only asked for
         // when this FPP said it can do them.
         sp_announce_set(isset($resp->announce) && $resp->announce === true);
+        // Only true when ShowPilot tried this FPP's addresses and got nowhere.
+        sp_link_set(isset($resp->link) && $resp->link === true);
     }
     return $resp;
+}
+
+// Tells the audio daemon whether ShowPilot asked for its outgoing connections
+// (see "Outbound link" in showpilot_audio.js): a file it looks for every few
+// seconds, written only when the answer changes.
+function sp_link_file() { return sp_data_dir() . '/linkWanted'; }
+function sp_link_supported() {
+    global $cfg;
+    return ($cfg['connectionMode'] ?? 'self') !== 'hosted' && is_file(__DIR__ . '/showpilot_carry.js');
+}
+function sp_link_set($on) {
+    static $was = null;
+    $on = $on && sp_link_supported();
+    if ($on === $was) return;
+    if ($on) {
+        if (@file_put_contents(sp_link_file(), "ShowPilot can't reach this FPP\n") === false) return;
+        logEntry("[link] ShowPilot can't reach this FPP on the network, so this FPP connects to it instead");
+    } else {
+        if (is_file(sp_link_file())) @unlink(sp_link_file());
+        if ($was) logEntry("[link] ShowPilot doesn't need this FPP to connect to it any more");
+    }
+    $was = $on;
 }
 
 // ============================================================

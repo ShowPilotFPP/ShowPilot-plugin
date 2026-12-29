@@ -416,10 +416,14 @@ if (WebSocketServer) {
 // (position, syncPoint, heartbeat), and answers the server's pings so the
 // server can measure the round trip and correct timestamps for it.
 // Only runs when the plugin's Connection setting is "Hosted ShowPilot"
-// (connectionMode = hosted). With the default, Self-hosted, nothing here ever
-// opens a connection: the settings file is re-read every 30 s (local only)
-// so switching the setting takes effect without restarting fppd. Server URL
-// and token are re-read on every attempt for the same reason.
+// (connectionMode = hosted), or (0.14.51+) while a self-hosted ShowPilot that
+// tried and can't reach this FPP asks for it, such as one on a rented server:
+// the listener then leaves a file next to the token (sp_link_set). Otherwise
+// nothing here ever opens a connection. Both files are re-read every few
+// seconds (local only) so a change takes effect without restarting fppd.
+// Server URL and token are re-read on every attempt for the same reason.
+// Only for a self-hosted one, a second connection carries the show files its
+// Virtual Show asks for (showpilot_carry.js).
 const LINK_CONFIG_FILE = process.env.SP_CONFIG_FILE || null;
 const LINK_TOKEN_FILE = process.env.SP_TOKEN_FILE || null;
 const LINK_PATH = '/api/plugin/link';
@@ -432,7 +436,8 @@ function readLinkTarget() {
   try {
     const cfg = fs.readFileSync(LINK_CONFIG_FILE, 'utf8');
     const mode = cfg.match(/^\s*connectionMode\s*=\s*"?([^"\r\n]*)"?\s*$/m);
-    if (!mode || mode[1].trim() !== 'hosted') return null;
+    const hosted = !!mode && mode[1].trim() === 'hosted';
+    if (!hosted && !fs.existsSync(path.join(path.dirname(LINK_TOKEN_FILE), 'linkWanted'))) return null;
     const m = cfg.match(/^\s*serverUrl\s*=\s*"?([^"\r\n]*)"?\s*$/m);
     if (!m) return null;
     let url = m[1].trim();
@@ -440,7 +445,7 @@ function readLinkTarget() {
     url = url.replace(/\/+$/, '');
     if (!/^https?:\/\/[^\s/]+/i.test(url)) return null;
     const token = fs.readFileSync(LINK_TOKEN_FILE, 'utf8').trim();
-    return token ? { url, token } : null;
+    return token ? { url, token, hosted } : null;
   } catch (_) {
     return null;
   }
@@ -455,7 +460,7 @@ function scheduleLink(ms) {
 
 function connectLink() {
   const target = readLinkTarget();
-  if (!target) return scheduleLink(30000); // Self-hosted, or not configured yet
+  if (!target) return scheduleLink(5000); // not needed, or not configured yet
   const wsUrl = target.url.replace(/^http/i, 'ws') + LINK_PATH;
   let sock;
   try {
@@ -484,12 +489,13 @@ function connectLink() {
   });
   sock.on('unexpected-response', (req, res) => {
     const code = res.statusCode;
-    // 401: wrong token. 403: audio is off for this show. 404: the server has
+    // 401: wrong token. 403: audio is off for this show, or a self-hosted
+    // ShowPilot doesn't need the link (any more). 404: the server has
     // no link endpoint (a self-hosted ShowPilot, which doesn't need one).
     // None of these fix themselves quickly, so wait 5 minutes.
     log(`Outbound link refused by server (HTTP ${code})${code === 404 ? ' — this server has no link endpoint; set Connection to Self-hosted if it is your own ShowPilot' : ''}`);
     try { req.destroy(); } catch (_) {}
-    scheduleLink([401, 403, 404].includes(code) ? 5 * 60 * 1000 : linkDelayMs);
+    scheduleLink(code === 403 && !target.hosted ? 30000 : [401, 403, 404].includes(code) ? 5 * 60 * 1000 : linkDelayMs);
   });
   sock.on('error', () => {});
   sock.on('close', () => {
@@ -501,7 +507,13 @@ function connectLink() {
   });
 }
 
-if (LinkWebSocket && LINK_CONFIG_FILE && LINK_TOKEN_FILE) connectLink();
+if (LinkWebSocket && LINK_CONFIG_FILE && LINK_TOKEN_FILE) {
+  connectLink();
+  require('./showpilot_carry').createCarrier({
+    WebSocket: LinkWebSocket, base: FPP_HOST, busy: () => fppStatus.playing, log,
+    target: () => { const t = readLinkTarget(); return t && !t.hosted ? t : null; },
+  });
+}
 // No log otherwise: Self-hosted installs never use it.
 
 // App-level heartbeat every 5s, so clients notice a stalled daemon even

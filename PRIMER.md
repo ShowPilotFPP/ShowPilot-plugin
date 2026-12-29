@@ -44,6 +44,7 @@ showpilot-plugin/                   (FPP plugin dir — named from pluginInfo.js
 ├── showpilot_listener.php          — main polling loop
 ├── menu.inc                        — FPP menu entry (Content Setup → ShowPilot)
 ├── showpilot_audio.js              — audio sync daemon
+├── showpilot_carry.js              — sends the layout and sequences to a ShowPilot that can't reach this FPP
 ├── showpilot_ui.html               — admin config UI embedded in FPP
 ├── showpilot_config.php            — per-key / raw config saves (the only path that writes the show token)
 ├── showpilot_proxy.php             — same-origin proxy from the UI to the ShowPilot server (allow-listed paths)
@@ -123,6 +124,16 @@ The tarball must include `.release.json` at the root:
 ```
 
 ---
+
+## Sending files to a ShowPilot elsewhere (0.14.51+)
+
+A ShowPilot on a rented server can't connect to the FPP. When it says so (`link: true` in the heartbeat answer, only after trying this FPP's addresses), the listener writes a small marker file next to the show token (`sp_link_file()` / `sp_link_set()`), and removes it when the answer no longer says so. While it's there the audio daemon opens two connections **to** ShowPilot with the show token: `/api/plugin/link` (song position, as in Hosted mode) and `/api/plugin/files` (`showpilot_carry.js`).
+
+- **Only what ShowPilot asks for, and only from the allow-list in `allowed()`:** the sequence file list, the layout and channel files, the 3D house, sequence files, and sequence files on other private-network FPPs through FPP's `/proxy/`. Never music, settings or anything else, whatever is asked.
+- **Slow on purpose:** 1 MB/s, 256 KB/s while a song plays. At most 512 KB waits unsent, so memory stays low (the daemon runs with a 64 MB heap).
+- **A dropped connection** is reopened and the file goes on from the byte ShowPilot asks for. A bad message ends that connection only, never the daemon.
+- A 403 means ShowPilot reaches the FPP again; try again after 30 s, or stop when the marker is gone.
+- Copies of `showpilot_carry.js` are kept in ShowPilot's tests; update them together.
 
 ## Audio daemon details
 
@@ -323,6 +334,7 @@ Same as the other ShowPilot repos:
 | 0.14.48 | **Connect without copying a token** (feature request from the maintainer). Server tab: Find ShowPilot, a matching 4-digit number approved in ShowPilot, or a one-time setup code; then playlist and Send songs right there. The address and token fields moved under "Enter the address and show token yourself" and work as before. New `showpilot_pair.php`; `pluginInfo.json` privacy lists the network search. Older ShowPilots: says to update or paste the token. Checked end to end in a browser against a real ShowPilot with a stand-in for FPP; not yet on a real FPP. |
 | 0.14.49 | **ShowPilot finds this FPP even when the Server URL is a public address** (reported by a user: ShowPilot's Virtual Show kept waiting for the show player). ShowPilot connects back to FPP for the live position, Virtual Show, effect names and the Audio Normalizer, and knew its address only from where heartbeats came from; through a tunnel or proxy that's the proxy. The heartbeat now carries `lanAddress` (`sp_lan_address()`: the private IPv4 address of the route to the internet, found by "connecting" a UDP socket, which sends nothing). Not sent when Connection is Hosted. ShowPilot v0.33.291-beta.5+ uses it after a show player has answered there; older ones ignore it. `pluginInfo.json` privacy lists it, so FPP shows the install dialog again. Checked: `php -l`, the function on its own, and ShowPilot's side with scenario tests. |
 | 0.14.50 | **ShowPilot finds an FPP that's on two networks** (reported by a user: FPP on the home network and on a separate show network; 0.14.49 gave only the address of the route to the internet, which can be the one ShowPilot can't reach). The heartbeat also carries `lanAddresses`: every private IPv4 address (`sp_lan_addresses()`, from `ip addr`, container and VPN interfaces left out, at most 8, read once a minute). ShowPilot v0.33.291-beta.6+ uses whichever answers; `lanAddress` stays for beta.5. Not sent when Connection is Hosted. `pluginInfo.json` privacy wording updated. Checked: `php -l`; the functions run in a network namespace with a home, a show and a Docker network. |
+| 0.14.51 | **Virtual Show works with a ShowPilot that runs away from home** (reported by a user: ShowPilot on a rented server could never read the layout or the songs from the FPP at home). The plugin connects to ShowPilot and sends those files itself, slowly, and only when ShowPilot (0.33.291-beta.10+) says it can't reach this FPP; see "Sending files to a ShowPilot elsewhere". The song position for phone audio takes the same way. Older ShowPilots never ask, and one on the same network keeps reading directly, so nothing changes there. `pluginInfo.json` `privacy` lists the files. Checked: the real daemon and the real check-in functions against a real ShowPilot server and a pretend FPP (33 MB song in 50 s, resumed after a cut, daemon memory 95 MB at most), `node --check`, `php -l`. Not yet tried on a real FPP. |
 
 ---
 
