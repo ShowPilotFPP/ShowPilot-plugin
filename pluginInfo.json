@@ -29,7 +29,7 @@
 			},
 			{
 				"to": "your ShowPilot server",
-				"what": "the song playing, its position, the plugin version, this FPP's address on your home network and your request playlist's songs",
+				"what": "the song playing, its position, the plugin version, this FPP's addresses on your own networks and your request playlist's songs",
 				"why": "so the viewer page can display the show and queue votes and requests",
 				"alwaysOn": false
 			},

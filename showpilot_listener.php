@@ -237,6 +237,28 @@ function sp_lan_address() {
     return $private ? $m[1] : null;
 }
 
+// Every private address of this FPP, $first first, at most 8. Containers' and
+// VPNs' own networks are left out. Read again once a minute.
+function sp_lan_addresses($first = null) {
+    global $cfg;
+    static $kept = null, $at = 0;
+    if (($cfg['connectionMode'] ?? 'self') === 'hosted') return array();
+    if ($kept === null || time() - $at >= 60) {
+        $kept = sp_parse_addresses((string)@shell_exec('ip -4 -o addr show scope global 2>/dev/null'));
+        $at = time();
+    }
+    return array_slice(array_values(array_unique(array_merge($first !== null ? array($first) : array(), $kept))), 0, 8);
+}
+function sp_parse_addresses($text) {
+    $out = array();
+    foreach (explode("\n", $text) as $line) {
+        if (!preg_match('#^\d+:\s+(\S+)\s+inet (\d+\.\d+\.\d+\.\d+)/#', $line, $m)) continue;
+        if (preg_match('/^(docker|br-|veth|tun|wg|tailscale)/', $m[1])) continue;
+        if (filter_var($m[2], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && !filter_var($m[2], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_NO_PRIV_RANGE)) $out[] = $m[2];
+    }
+    return $out;
+}
+
 // Heartbeat
 function ofHeartbeat() {
     global $PLUGIN_VERSION;
@@ -250,6 +272,11 @@ function ofHeartbeat() {
     // ignore it. A hosted ShowPilot couldn't use it, so it isn't sent there.
     $lan = sp_lan_address();
     if ($lan !== null) $hb['lanAddress'] = $lan;
+    // All of them (0.14.50, ShowPilot v0.33.291-beta.6+): with a home and a
+    // show network, ShowPilot may reach only one, and not always the one
+    // above. It uses whichever answers.
+    $all = sp_lan_addresses($lan);
+    if ($all) $hb['lanAddresses'] = $all;
     $resp = ofHttp('POST', '/api/plugin/heartbeat', $hb);
     if ($resp !== null) {
         sp_update_notice($resp);
