@@ -11,7 +11,7 @@
 // - Only while ShowPilot says it can't get here itself (target() is null
 //   otherwise, and nothing is ever opened).
 // - Only the files listed in allowed() below, and only reading them.
-// - Slowly: IDLE_RATE, and BUSY_RATE while a song plays, for everything
+// - Paced: IDLE_RATE, and BUSY_RATE while a song plays, for everything
 //   together, so the show's own traffic always fits.
 //
 // ShowPilot → us:  {t:'get', id, path, from}   start (from: bytes it has)
@@ -26,8 +26,10 @@
 // ============================================================
 const http = require('http');
 
-const IDLE_RATE = 1024 * 1024;       // bytes a second
-const BUSY_RATE = 256 * 1024;
+// 0.14.52: fast while nothing plays (a home network or a fast line can take
+// it), and the same 1 MB a second as ShowPilot's own copying while a song plays.
+const IDLE_RATE = 32 * 1024 * 1024;  // bytes a second
+const BUSY_RATE = 1024 * 1024;
 const MAX_AT_ONCE = 12;
 const PIECE = 16 * 1024;
 
