@@ -280,5 +280,25 @@
         "help": "On switches the category on in ShowPilot; Off switches it off."
       }
     ]
+  },
+  {
+    "name": "ShowPilot - Set Viewer Mode",
+    "script": "set_viewer_mode.php",
+    "args": [
+      {
+        "name": "mode",
+        "type": "string",
+        "description": "Viewer mode",
+        "optional": false,
+        "contents": [
+          "Voting",
+          "Jukebox",
+          "Race",
+          "Listen Only",
+          "Off"
+        ],
+        "help": "What viewers can do on your viewer page: vote, request songs (Jukebox), race, only listen, or nothing (Off). Race and Listen Only need a recent ShowPilot."
+      }
+    ]
   }
 ]
