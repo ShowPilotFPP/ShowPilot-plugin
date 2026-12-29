@@ -122,7 +122,7 @@
         "type": "string",
         "description": "Show display",
         "optional": false,
-        "contentList": [
+        "contents": [
           "On",
           "Off"
         ],
@@ -139,7 +139,7 @@
         "type": "string",
         "description": "The show counts as on",
         "optional": false,
-        "contentList": [
+        "contents": [
           "While songs play",
           "During show times",
           "Always on",
