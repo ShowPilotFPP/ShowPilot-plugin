@@ -103,8 +103,14 @@ The plugin exposes several commands you can schedule via FPP's command preset/sc
 | ShowPilot - Set Show Display Mode | When the show display counts the show as on: While songs play, During show times, Always on or Always off (needs ShowPilot v0.33.291-beta.22 or newer). |
 | ShowPilot - Play Song Next / Play Song Now | Plays a song you pick after the current song, or right away (the interrupted song carries on afterwards). Works in any viewer mode; votes and requests wait and play after it. The song must be in your Remote Playlist (needs ShowPilot v0.33.288-beta.9+) |
 | ShowPilot - Play Random From Category Next / Now | Same, with a random song from a ShowPilot category, e.g. a "Rock" category for a rock button or QR code (needs ShowPilot v0.33.288-beta.9+) |
+| ShowPilot - Turn Viewer Control On/Off | Turns viewer control on (in its last mode) or off; pick On or Off. Replaces Turn Viewer Control On / Off. |
+| ShowPilot - Turn Interrupt Schedule On/Off | Lets viewer requests interrupt the FPP schedule, or not; pick On or Off. Replaces Turn Interrupt Schedule On / Off. |
+| ShowPilot - Turn Show Display On/Off | Turns the show display on or off; pick On or Off. Replaces Turn Show Display On / Off. |
+| ShowPilot - Turn Category On/Off | Switches a category on or off; pick the category, then On or Off. Replaces Enable Category / Disable Category. |
 
-A typical setup: schedule "Turn Viewer Control On" and "Clear Cooldowns" 30 minutes before showtime, "Clear Queue" and "Switch to Listen Only Mode" a few minutes before the end so the last songs and outro can still be heard on phones, and "Turn Viewer Control Off" at end-of-night.
+**Retiring soon:** the separate On and Off commands (Turn Viewer Control On, Turn Viewer Control Off, Turn Interrupt Schedule On, Turn Interrupt Schedule Off, Turn Show Display On, Turn Show Display Off, Enable Category, Disable Category) still work, so saved playlists, schedules and presets keep running. They'll be removed in a later release: switch to the On/Off commands above before then.
+
+A typical setup: schedule "Turn Viewer Control On/Off" (On) and "Clear Cooldowns" 30 minutes before showtime, "Clear Queue" and "Switch to Listen Only Mode" a few minutes before the end so the last songs and outro can still be heard on phones, and "Turn Viewer Control Off" at end-of-night.
 
 ## Architecture
 
