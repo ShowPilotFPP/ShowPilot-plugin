@@ -205,5 +205,80 @@
         "help": "The ShowPilot category to pick a random song from (not the one playing, and not the last two played when there are enough). Needs ShowPilot v0.33.288-beta.9 or newer."
       }
     ]
+  },
+  {
+    "name": "ShowPilot - Turn Viewer Control On/Off",
+    "script": "viewer_control_on_off.php",
+    "args": [
+      {
+        "name": "state",
+        "type": "string",
+        "description": "On or off",
+        "optional": false,
+        "contents": [
+          "On",
+          "Off"
+        ],
+        "help": "On turns viewer control back on in the mode it was last in; Off turns it off."
+      }
+    ]
+  },
+  {
+    "name": "ShowPilot - Turn Interrupt Schedule On/Off",
+    "script": "interrupt_on_off.php",
+    "args": [
+      {
+        "name": "state",
+        "type": "string",
+        "description": "On or off",
+        "optional": false,
+        "contents": [
+          "On",
+          "Off"
+        ],
+        "help": "Whether viewer requests may interrupt the FPP schedule. The listener restarts to pick it up."
+      }
+    ]
+  },
+  {
+    "name": "ShowPilot - Turn Show Display On/Off",
+    "script": "display_on_off.php",
+    "args": [
+      {
+        "name": "state",
+        "type": "string",
+        "description": "On or off",
+        "optional": false,
+        "contents": [
+          "On",
+          "Off"
+        ],
+        "help": "Turns ShowPilot's show display (its TV screen page) on or off. While it's off, screens show a note saying so. Needs ShowPilot v0.33.291-beta.22 or newer."
+      }
+    ]
+  },
+  {
+    "name": "ShowPilot - Turn Category On/Off",
+    "script": "category_on_off.php",
+    "args": [
+      {
+        "name": "category",
+        "type": "string",
+        "description": "Category",
+        "optional": false,
+        "help": "The category to switch, spelled as in ShowPilot's Categories list (capitals don't matter). Needs ShowPilot v0.33.249 or newer."
+      },
+      {
+        "name": "state",
+        "type": "string",
+        "description": "On or off",
+        "optional": false,
+        "contents": [
+          "On",
+          "Off"
+        ],
+        "help": "On switches the category on in ShowPilot; Off switches it off."
+      }
+    ]
   }
 ]

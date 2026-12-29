@@ -383,6 +383,16 @@ function sp_set_display_layout($name, $screen = '') {
     return $ok;
 }
 
+// "On" / "Off" from a combined Turn … On/Off command (0.14.55): true, false,
+// or null (logged) for anything else.
+function sp_on_off($state, $what) {
+    $v = strtolower(trim((string)$state));
+    if (in_array($v, array('on', 'true', '1', 'yes', 'enable', 'enabled'), true)) return true;
+    if (in_array($v, array('off', 'false', '0', 'no', 'disable', 'disabled'), true)) return false;
+    sp_log("$what: pick On or Off in the command's field (got '" . $state . "')", 'command');
+    return null;
+}
+
 // Show display on/off, and when its show counts as on (ShowPilot
 // v0.33.291-beta.22+, POST /api/plugin/display-state).
 function sp_set_display_state($fields, $what) {
