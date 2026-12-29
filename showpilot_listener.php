@@ -82,6 +82,7 @@ function loadRuntimeSettings() {
         'fppStatusCheckTime'   => max(0.5, floatval(sp_setting($s, 'fppStatusCheckTime'))),
         'heartbeatIntervalSec' => max(5, intval(sp_setting($s, 'heartbeatIntervalSec'))),
         'verboseLogging'       => sp_setting($s, 'verboseLogging') === 'true',
+        'connectionMode'       => sp_setting($s, 'connectionMode', 'self'),
     );
 }
 
@@ -220,6 +221,22 @@ function ofReportNext($sequenceName, $exact = false, $startsInMs = null, $return
     return ofHttp('POST', '/api/plugin/next', $body);
 }
 
+// This FPP's own address on the network it reaches the internet through, or
+// null (none, not a private one, or a hosted ShowPilot). "Connecting" a UDP
+// socket only makes the system pick a route; nothing is sent.
+function sp_lan_address() {
+    global $cfg;
+    if (($cfg['connectionMode'] ?? 'self') === 'hosted') return null;
+    $s = @stream_socket_client('udp://192.0.2.1:9', $errno, $errstr, 1);
+    if (!$s) return null;
+    $name = @stream_socket_get_name($s, false);
+    fclose($s);
+    if (!is_string($name) || !preg_match('/^(\d+\.\d+\.\d+\.\d+):\d+$/', $name, $m)) return null;
+    $private = filter_var($m[1], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
+        && !filter_var($m[1], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_NO_PRIV_RANGE);
+    return $private ? $m[1] : null;
+}
+
 // Heartbeat
 function ofHeartbeat() {
     global $PLUGIN_VERSION;
@@ -227,6 +244,12 @@ function ofHeartbeat() {
     // What this FPP can do beyond the plugin API (0.14.42): 'announce' =
     // live announcements mixed over the show (scripts/announce.php).
     if (sp_announce_supported()) $hb['features'] = array('announce');
+    // Where this FPP is on the home network (0.14.49, ShowPilot
+    // v0.33.291-beta.5+), for a Server URL that goes through a tunnel or
+    // proxy: ShowPilot then only sees the proxy's address. Older servers
+    // ignore it. A hosted ShowPilot couldn't use it, so it isn't sent there.
+    $lan = sp_lan_address();
+    if ($lan !== null) $hb['lanAddress'] = $lan;
     $resp = ofHttp('POST', '/api/plugin/heartbeat', $hb);
     if ($resp !== null) {
         sp_update_notice($resp);
