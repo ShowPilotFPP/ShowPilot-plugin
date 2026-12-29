@@ -110,25 +110,26 @@
         "optional": false,
         "contentListUrl": "plugin.php?_menu=content&plugin=showpilot-plugin&page=display_layouts.php&nopage=1",
         "help": "What the show display (ShowPilot's TV screen page) shows: one of your own layouts by name, or Built-in panels. The list is read from ShowPilot; you can also type a name (capitals don't matter). Screens change within a couple of seconds. Needs ShowPilot v0.33.290-beta.25 or newer."
+      },
+      {
+        "name": "screen",
+        "type": "string",
+        "description": "Screen",
+        "optional": true,
+        "contentListUrl": "plugin.php?_menu=content&plugin=showpilot-plugin&page=display_screens.php&nopage=1",
+        "help": "Which screen: Main screen (and every screen set to \"Same as the main screen\"), one of your other screens by name, or All screens. Leave it empty for the main screen. Picking a screen needs ShowPilot v0.33.291-beta.23 or newer."
       }
     ]
   },
   {
-    "name": "ShowPilot - Show Display On/Off",
-    "script": "display_on_off.php",
-    "args": [
-      {
-        "name": "state",
-        "type": "string",
-        "description": "Show display",
-        "optional": false,
-        "contentList": [
-          "On",
-          "Off"
-        ],
-        "help": "Turns ShowPilot's show display (its TV screen page) on or off. While it's off, screens show a note saying so. Needs ShowPilot v0.33.291-beta.22 or newer."
-      }
-    ]
+    "name": "ShowPilot - Turn Show Display On",
+    "script": "display_on.php",
+    "args": []
+  },
+  {
+    "name": "ShowPilot - Turn Show Display Off",
+    "script": "display_off.php",
+    "args": []
   },
   {
     "name": "ShowPilot - Set Show Display Mode",
@@ -139,7 +140,7 @@
         "type": "string",
         "description": "The show counts as on",
         "optional": false,
-        "contentList": [
+        "contents": [
           "While songs play",
           "During show times",
           "Always on",

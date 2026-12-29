@@ -97,8 +97,9 @@ The plugin exposes several commands you can schedule via FPP's command preset/sc
 | ShowPilot - Clear Queue | Empties ShowPilot's request queue (needs ShowPilot v0.33.249+) |
 | ShowPilot - Clear Cooldowns | Lets viewers pick every song again right away, so a show night doesn't start with songs still cooling down from the night before; each song cools down again the next time it plays (needs ShowPilot v0.33.287-master.6+ or ShowPilot-Lite v0.5.146+) |
 | ShowPilot - Set Viewer Page | Makes one of your ShowPilot viewer pages live; pick it from the list (needs ShowPilot v0.33.249+) |
-| ShowPilot - Set Show Display Layout | Changes what ShowPilot's show display (the TV screen page) shows: one of your own layouts, or Built-in panels; pick it from the list (needs ShowPilot v0.33.290-beta.25+) |
-| ShowPilot - Show Display On/Off | Turns ShowPilot's show display (the TV screen page) on or off (needs ShowPilot v0.33.291-beta.22 or newer). |
+| ShowPilot - Set Show Display Layout | Changes what ShowPilot's show display (the TV screen page) shows: one of your own layouts, or Built-in panels; pick it from the list (needs ShowPilot v0.33.290-beta.25+). An optional Screen picks the main screen, another screen by name, or All screens (ShowPilot v0.33.291-beta.23 or newer). |
+| ShowPilot - Turn Show Display On | Turns ShowPilot's show display (the TV screen page) on (needs ShowPilot v0.33.291-beta.22 or newer). |
+| ShowPilot - Turn Show Display Off | Turns ShowPilot's show display off; screens show a note saying so (needs ShowPilot v0.33.291-beta.22 or newer). |
 | ShowPilot - Set Show Display Mode | When the show display counts the show as on: While songs play, During show times, Always on or Always off (needs ShowPilot v0.33.291-beta.22 or newer). |
 | ShowPilot - Play Song Next / Play Song Now | Plays a song you pick after the current song, or right away (the interrupted song carries on afterwards). Works in any viewer mode; votes and requests wait and play after it. The song must be in your Remote Playlist (needs ShowPilot v0.33.288-beta.9+) |
 | ShowPilot - Play Random From Category Next / Now | Same, with a random song from a ShowPilot category, e.g. a "Rock" category for a rock button or QR code (needs ShowPilot v0.33.288-beta.9+) |

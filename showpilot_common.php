@@ -328,7 +328,7 @@ function sp_set_viewer_page($name) {
         return false;
     }
     $r = sp_http(sp_server_url(), sp_get_show_token(), 'POST', '/api/plugin/viewer-page',
-        json_encode(array('name' => $name)));
+        json_encode($screen !== '' ? array('name' => $name, 'screen' => $screen) : array('name' => $name)));
     if ($r === null) {
         sp_log("$what not sent — ShowPilot Server URL or Show Token not configured", 'command');
         return false;
@@ -350,16 +350,17 @@ function sp_set_viewer_page($name) {
 }
 
 // Show display layout by command (plugin 0.14.47+, ShowPilot v0.33.290-beta.25+).
-function sp_set_display_layout($name) {
+function sp_set_display_layout($name, $screen = '') {
     $name = trim((string)$name);
-    $what = "Set show display layout '$name'";
+    $screen = trim((string)$screen);
+    $what = "Set show display layout '$name'" . ($screen !== '' ? " on '$screen'" : '');
     if (!sp_command_allowed($what)) return false;
     if ($name === '') {
         sp_log("Set show display layout: no layout name given — pick one in the command's Show display layout field", 'command');
         return false;
     }
     $r = sp_http(sp_server_url(), sp_get_show_token(), 'POST', '/api/plugin/display-layout',
-        json_encode(array('name' => $name)));
+        json_encode($screen !== '' ? array('name' => $name, 'screen' => $screen) : array('name' => $name)));
     if ($r === null) {
         sp_log("$what not sent — ShowPilot Server URL or Show Token not configured", 'command');
         return false;
@@ -369,7 +370,9 @@ function sp_set_display_layout($name) {
         sp_log("$what: OK", 'command');
     } elseif ($r['status'] === 404) {
         $data = json_decode((string)$r['body'], true);
-        if (is_array($data) && isset($data['layouts']) && is_array($data['layouts'])) {
+        if (is_array($data) && isset($data['screens']) && is_array($data['screens'])) {
+            sp_log("$what: no such screen on the ShowPilot server (screens: " . implode(', ', $data['screens']) . ')', 'command');
+        } elseif (is_array($data) && isset($data['layouts']) && is_array($data['layouts'])) {
             sp_log("$what: no such layout on the ShowPilot server (layouts: " . implode(', ', $data['layouts']) . ')', 'command');
         } else {
             sp_log("$what: failed (HTTP 404) — the ShowPilot server may be older than v0.33.290-beta.25", 'command');
