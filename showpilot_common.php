@@ -380,6 +380,41 @@ function sp_set_display_layout($name) {
     return $ok;
 }
 
+// Show display on/off, and when its show counts as on (ShowPilot
+// v0.33.291-beta.22+, POST /api/plugin/display-state).
+function sp_set_display_state($fields, $what) {
+    if (!sp_command_allowed($what)) return false;
+    $r = sp_http(sp_server_url(), sp_get_show_token(), 'POST', '/api/plugin/display-state', json_encode($fields));
+    if ($r === null) {
+        sp_log("$what not sent — ShowPilot Server URL or Show Token not configured", 'command');
+        return false;
+    }
+    $ok = $r['status'] >= 200 && $r['status'] < 300;
+    if ($ok) sp_log("$what: OK", 'command');
+    elseif ($r['status'] === 404) sp_log("$what: failed (HTTP 404) — the ShowPilot server may be older than v0.33.291-beta.22", 'command');
+    else {
+        $data = json_decode((string)$r['body'], true);
+        sp_log("$what: failed (HTTP " . $r['status'] . ')' . (is_array($data) && isset($data['error']) && is_string($data['error']) ? ' — ' . $data['error'] : ''), 'command');
+    }
+    return $ok;
+}
+function sp_set_display_on($state) {
+    $v = strtolower(trim((string)$state));
+    if (!in_array($v, array('on', 'off'), true)) {
+        sp_log("Show display on/off: pick On or Off in the command's field (got '" . $state . "')", 'command');
+        return false;
+    }
+    return sp_set_display_state(array('enabled' => $v), 'Show display ' . $v);
+}
+function sp_set_display_mode($mode) {
+    $mode = trim((string)$mode);
+    if ($mode === '') {
+        sp_log("Set show display mode: pick one in the command's field", 'command');
+        return false;
+    }
+    return sp_set_display_state(array('onWhen' => $mode), "Set show display mode '$mode'");
+}
+
 function sp_set_category_enabled($name, $enabled) {
     $name = trim((string)$name);
     $what = ($enabled ? 'Enable' : 'Disable') . " category '$name'";
