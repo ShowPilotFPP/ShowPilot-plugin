@@ -25,3 +25,4 @@ You run inside GitHub Actions for the maintainer. Contributions arrive as issues
 - Follow the `## Security & privacy conventions` and `## Supported FPP versions` sections of `PRIMER.md`.
 - `PRIMER.md`: add a `| X.Y.Z | ... |` row at the end of `## Recent version history`.
 - No mirroring: the plugin has no Lite counterpart.
+- **FPP command names** follow the patterns in PRIMER.md ("Turn X On" / "Turn X Off", "Set X Y", "Switch to X Mode") so related commands sort together in FPP's list; check the existing names before adding one, because renaming later breaks saved presets. Fixed choices use the argument's `contents` array.

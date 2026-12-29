@@ -95,9 +95,15 @@ The `descriptions.json` file is FPP's registry — every command that should app
 { "name": "ShowPilot - Human Readable Name", "script": "filename.php", "args": [] }
 ```
 
+**Command names** (FPP sorts the list by name, so similar commands must start alike and sit together; renaming later breaks people's saved presets):
+- On/off: two commands, `ShowPilot - Turn <Thing> On` and `ShowPilot - Turn <Thing> Off` (no argument).
+- Choosing a value: `ShowPilot - Set <Thing> <What>` (e.g. Set Show Display Layout, Set Show Display Mode).
+- Modes: `ShowPilot - Switch to <Mode> Mode`. Actions: a plain verb (Play Song Now, Clear Queue).
+- Fixed choices go in the argument's `"contents": [...]` (FPP's key; `contentList` is ignored); choices read from ShowPilot go in `"contentListUrl"`.
+
 **Adding a new command:**
 1. Create the `.php` file, using an existing command as a template
-2. Add an entry to `descriptions.json`
+2. Add an entry to `descriptions.json`, named by the rules above
 3. Bump `version.php`
 4. Package tarball
 
@@ -337,7 +343,7 @@ Same as the other ShowPilot repos:
 | 0.14.51 | **Virtual Show works with a ShowPilot that runs away from home** (reported by a user: ShowPilot on a rented server could never read the layout or the songs from the FPP at home). The plugin connects to ShowPilot and sends those files itself, slowly, and only when ShowPilot (0.33.291-beta.10+) says it can't reach this FPP; see "Sending files to a ShowPilot elsewhere". The song position for phone audio takes the same way. Older ShowPilots never ask, and one on the same network keeps reading directly, so nothing changes there. `pluginInfo.json` `privacy` lists the files. Checked: the real daemon and the real check-in functions against a real ShowPilot server and a pretend FPP (33 MB song in 50 s, resumed after a cut, daemon memory 95 MB at most), `node --check`, `php -l`. Not yet tried on a real FPP. |
 | 0.14.52 | **Sending the Virtual Show's files is much faster while nothing plays** (asked for by kevinsaucier: 10 Gb network, ShowPilot reached only through the plugin because of a firewall). `showpilot_carry.js` `IDLE_RATE` 1 MB/s → 32 MB/s, `BUSY_RATE` 256 KB/s → 1 MB/s (the same as ShowPilot's own copying from FPP while a song plays, ShowPilot 0.33.291-beta.20). The window ShowPilot keeps (512 KB unsent at most) is unchanged, so memory stays low. Checked: `node --check`; ShowPilot's carry scenarios with the same file (tests/lib/plugin-carry.js). |
 | 0.14.53 | **Show display on/off and mode by FPP command** (from kevinsaucier: his display came on with a static sequence before the show and showed now playing instead of the countdown). Two commands in `commands/descriptions.json`, both with a fixed list of choices: "ShowPilot - Show Display On/Off" (`display_on_off.php`, On/Off) and "ShowPilot - Set Show Display Mode" (`set_display_mode.php`: While songs play, During show times, Always on, Always off). Both go through `sp_set_display_state()` in `showpilot_common.php` (`sp_command_allowed`, then `POST /api/plugin/display-state` with `{enabled}` or `{onWhen}`; ShowPilot takes the words as written; a 404 means a ShowPilot older than v0.33.291-beta.22). README command table updated. Checked: read through (no `php -l` here); `descriptions.json` parses; ShowPilot's scenario drives the same endpoint. |
-| 0.14.54 | **Bug fix: the two show display commands' choices show in FPP's command editor** (reported by the maintainer: the field was an empty box). FPP reads a fixed list of choices from an argument's `contents` array (www/js/fpp.js), not `contentList`; `commands/descriptions.json` now uses `contents` for "Show Display On/Off" and "Set Show Display Mode". Checked against FPP's command editor code; `descriptions.json` parses. |
+| 0.14.54 | **Show display commands: dropdowns that fill in, names that sort together, and a screen for Set Show Display Layout** (reported by the maintainer). FPP reads a fixed list of choices from an argument's `contents` array (www/js/fpp.js), not `contentList`, so 0.14.53's fields were empty boxes; `commands/descriptions.json` now uses `contents`. "Show Display On/Off" (0.14.53) became two commands that follow the list's naming, **ShowPilot - Turn Show Display On** and **Turn Show Display Off** (`display_on.php`, `display_off.php`; `display_on_off.php` removed; a preset saved with the old name needs picking again). **Set Show Display Layout** has an optional second argument, **Screen** (`display_screens.php` lists them from `GET /api/plugin/display-screens`: Main screen, each screen, All screens); `sp_set_display_layout($name, $screen)` sends `screen` only when given, so older ShowPilots keep working for the main screen. Checked: `descriptions.json` parses; scripts read through (no `php -l` here); ShowPilot beta.23's scenarios drive the same endpoints. |
 
 ---
 
