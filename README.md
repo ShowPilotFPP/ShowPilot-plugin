@@ -107,7 +107,7 @@ The plugin exposes several commands you can schedule via FPP's command preset/sc
 | ShowPilot - Turn Interrupt Schedule On/Off | Lets viewer requests interrupt the FPP schedule, or not; pick On or Off. Replaces Turn Interrupt Schedule On / Off. |
 | ShowPilot - Turn Show Display On/Off | Turns the show display on or off; pick On or Off. Replaces Turn Show Display On / Off. |
 | ShowPilot - Turn Category On/Off | Switches a category on or off; pick the category, then On or Off. Replaces Enable Category / Disable Category. |
-| ShowPilot - Set Viewer Mode | Sets the viewer page's mode: Voting, Jukebox, Race, Listen Only or Off. Replaces the four Switch to … Mode commands. |
+| ShowPilot - Set Viewer Mode | Sets the viewer page's mode: Voting, Jukebox, Race, Listen Only or Off. With **Keep it off**, a mode set while viewer control is off is only got ready, and opens with the next Turn Viewer Control On/Off (needs ShowPilot v0.33.291-beta.24 or newer). Replaces the four Switch to … Mode commands. |
 
 **Retiring soon:** the separate On and Off commands (Turn Viewer Control On, Turn Viewer Control Off, Turn Interrupt Schedule On, Turn Interrupt Schedule Off, Turn Show Display On, Turn Show Display Off, Enable Category, Disable Category, and Switch to Voting / Jukebox / Race / Listen Only Mode) still work, so saved playlists, schedules and presets keep running. They'll be removed in a later release: switch to the On/Off commands and Set Viewer Mode above before then.
 

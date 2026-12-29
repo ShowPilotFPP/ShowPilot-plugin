@@ -298,6 +298,17 @@
           "Off"
         ],
         "help": "What viewers can do on your viewer page: vote, request songs (Jukebox), race, only listen, or nothing (Off). Race and Listen Only need a recent ShowPilot."
+      },
+      {
+        "name": "whenOff",
+        "type": "string",
+        "description": "When viewer control is off",
+        "optional": true,
+        "contents": [
+          "Turn it on",
+          "Keep it off"
+        ],
+        "help": "Turn it on: switches to this mode now (like the old Switch to … Mode commands). Keep it off: if viewer control is Off or Listen Only, the mode is only got ready, and the next Turn Viewer Control On/Off (On) opens it, so an intro can play first without requests jumping in. Keep it off needs ShowPilot v0.33.291-beta.24 or newer; older ones turn it on."
       }
     ]
   }

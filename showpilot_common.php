@@ -221,17 +221,24 @@ function sp_http($serverUrl, $token, $method, $path, $body = null, $contentType 
 }
 
 // Used by the viewer-mode FPP commands.
-function sp_set_viewer_mode($mode) {
+function sp_set_viewer_mode($mode, $keepOff = false) {
     if (!sp_command_allowed("Viewer mode $mode")) return false;
+    $body = array('mode' => $mode);
+    if ($keepOff) $body['keepOff'] = true;
     $r = sp_http(sp_server_url(), sp_get_show_token(), 'POST', '/api/plugin/viewer-mode',
-        json_encode(array('mode' => $mode)));
+        json_encode($body));
     if ($r === null) {
         sp_log("Viewer mode $mode not sent — ShowPilot Server URL or Show Token not configured", 'command');
         return false;
     }
     $ok = $r['status'] >= 200 && $r['status'] < 300;
     $hint = (!$ok && $mode === 'LISTEN' && $r['status'] === 400) ? ' — Listen Only needs ShowPilot v0.33.249 or newer' : '';
-    sp_log("Viewer mode $mode: " . ($ok ? 'OK' : 'failed (HTTP ' . $r['status'] . ')' . $hint), 'command');
+    $ready = false;
+    if ($ok && $keepOff) {
+        $data = json_decode((string)$r['body'], true);
+        $ready = is_array($data) && isset($data['ready']);
+    }
+    sp_log("Viewer mode $mode: " . ($ok ? ($ready ? 'ready for when viewer control is turned on (it stays off for now)' : 'OK') : 'failed (HTTP ' . $r['status'] . ')' . $hint), 'command');
     return $ok;
 }
 
