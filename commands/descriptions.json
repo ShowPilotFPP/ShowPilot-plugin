@@ -114,6 +114,42 @@
     ]
   },
   {
+    "name": "ShowPilot - Show Display On/Off",
+    "script": "display_on_off.php",
+    "args": [
+      {
+        "name": "state",
+        "type": "string",
+        "description": "Show display",
+        "optional": false,
+        "contentList": [
+          "On",
+          "Off"
+        ],
+        "help": "Turns ShowPilot's show display (its TV screen page) on or off. While it's off, screens show a note saying so. Needs ShowPilot v0.33.291-beta.22 or newer."
+      }
+    ]
+  },
+  {
+    "name": "ShowPilot - Set Show Display Mode",
+    "script": "set_display_mode.php",
+    "args": [
+      {
+        "name": "mode",
+        "type": "string",
+        "description": "The show counts as on",
+        "optional": false,
+        "contentList": [
+          "While songs play",
+          "During show times",
+          "Always on",
+          "Always off"
+        ],
+        "help": "When the show display shows the show (now playing, the live board) instead of its 'show is off' screen: While songs play, only During show times, or Always on / Always off. Needs ShowPilot v0.33.291-beta.22 or newer."
+      }
+    ]
+  },
+  {
     "name": "ShowPilot - Play Song Next",
     "script": "play_song_next.php",
     "args": [
