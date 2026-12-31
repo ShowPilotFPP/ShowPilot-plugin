@@ -359,7 +359,10 @@ private:
         if (slash != std::string::npos) f = f.substr(slash + 1);
         size_t dot = f.find_last_of('.');
         if (dot != std::string::npos && dot > 0) f = f.substr(0, dot);
-        return f;
+        // "Song .fseq" is "Song" in ShowPilot (sp_song_name in the listener).
+        size_t a = f.find_first_not_of(" \t\r\n");
+        if (a == std::string::npos) return "";
+        return f.substr(a, f.find_last_not_of(" \t\r\n") - a + 1);
     }
 
     // Loads active (unexpired) cooldowns. Returns false if nothing to enforce
