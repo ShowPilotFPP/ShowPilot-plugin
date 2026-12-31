@@ -898,7 +898,7 @@ function readFppPlaylistSequences($playlistName) {
         if ($sequenceFile === '') continue;
 
         // Strip .fseq / .mp3 / etc. for the "name"
-        $name = pathinfo($sequenceFile, PATHINFO_FILENAME);
+        $name = sp_song_name($sequenceFile);
 
         $result[] = array(
             'name'            => $name,
@@ -929,7 +929,7 @@ function resolveRemotePlaylistIndex($playlistName, $sequenceName, $serverIdx) {
 
     $first = null;
     foreach ($items as $item) {
-        if (strcasecmp($item['name'], $sequenceName) !== 0) continue;
+        if (strcasecmp($item['name'], trim((string)$sequenceName)) !== 0) continue;
         if ($serverIdx !== null && $item['playlistIndex'] === intval($serverIdx)) {
             return $item['playlistIndex'];
         }
@@ -1420,9 +1420,17 @@ function insertPlaylistImmediate($playlistName, $playlistIndex) {
 }
 
 
+// A file's song name: no folder, no extension, no spaces around it. A file
+// named "Song .fseq" (space before the extension) gave "Song ", while
+// ShowPilot trims names, so requests, the queue and cooldowns never matched
+// it (0.14.57). Same rule in src/FPPShowPilotSync.cpp entryName.
+function sp_song_name($file) {
+    return trim(pathinfo((string)$file, PATHINFO_FILENAME));
+}
+
 function getSequenceName($fppStatus) {
-    $name = pathinfo($fppStatus->current_sequence, PATHINFO_FILENAME);
-    if ($name === "") $name = pathinfo($fppStatus->current_song, PATHINFO_FILENAME);
+    $name = sp_song_name($fppStatus->current_sequence);
+    if ($name === "") $name = sp_song_name($fppStatus->current_song);
     return $name;
 }
 
@@ -1435,7 +1443,7 @@ function sp_entry_song_name($e) {
     if ($type === 'sequence' || $type === 'both') $f = isset($e['sequenceName']) ? $e['sequenceName'] : '';
     elseif ($type === 'media') $f = isset($e['mediaName']) ? $e['mediaName'] : '';
     else return '';
-    return pathinfo((string)$f, PATHINFO_FILENAME);
+    return sp_song_name($f);
 }
 
 // Entries whose effect on "what plays next" can't be predicted.
@@ -1775,15 +1783,15 @@ function getNextScheduledSequence($fppStatus, $currentlyPlaying, $remotePlaylist
     $count = count($items);
     for ($i = 0; $i < $count; $i++) {
         if (!isset($items[$i]['sequenceName'])) continue;
-        $itemName = pathinfo($items[$i]['sequenceName'], PATHINFO_FILENAME);
+        $itemName = sp_song_name($items[$i]['sequenceName']);
         if ($itemName === $currentlyPlaying) {
             // Wrap to start if at end
             $nextItem = $items[($i + 1) % $count];
             if (isset($nextItem['sequenceName'])) {
-                return array('name' => pathinfo($nextItem['sequenceName'], PATHINFO_FILENAME), 'exact' => false);
+                return array('name' => sp_song_name($nextItem['sequenceName']), 'exact' => false);
             }
             if (isset($nextItem['mediaName'])) {
-                return array('name' => pathinfo($nextItem['mediaName'], PATHINFO_FILENAME), 'exact' => false);
+                return array('name' => sp_song_name($nextItem['mediaName']), 'exact' => false);
             }
             return $none;
         }
